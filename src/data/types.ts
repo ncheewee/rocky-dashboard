@@ -2,7 +2,7 @@
 // src/data/dashboard.json must match DashboardData. Bump schemaVersion on a breaking change and
 // update the pipeline and the UI in the same PR (see AGENTS.md "Data contract").
 export type Bucket = { label: string; short?: string; partial?: boolean; km: number | null; kwh: number; kwhEst: number; cost: number; costEst: number; pending: boolean };
-export type Day = Bucket & { date: string; short: string; src: string };
+export type Day = Bucket & { date: string; short: string; src: string; kwhUsed?: number | null /* kWh used driving (XPENG), not charged */ };
 export type SohPoint = { date: string; rel: number; pctNew: number; kwh: number; lo: number; hi: number };
 export type Charge = { date?: string /* YYYY-MM-DD charge start */; label: string; time: string; tag: string; live: boolean; socFrom: number; socTo: number; socNote: string; profile: number[]; stats: [string, string][]; coverage?: number; finalPending?: boolean; site?: string /* development name only, e.g. "Nuovo" */ };
 export type SpeedBin = { band: string; time: number; km: number; kmAbs?: number; eff: number | null };

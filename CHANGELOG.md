@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-11-30
+- [mechanic] Screen 1 top row: Distance & Energy = daily km + kWh used clusters with efficiency line; Charging spend = S$ charged per day; both Last week / Last month / Max (DAILY[].kwhUsed added)
 - [mechanic] Screen 3: two charging cards side by side (latest first); driving style tiles show last week + WoW
 - [mechanic] Efficiency & Cost: tight kWh/100 km axis (line band above the S$ bars); screen-3 charging card ~55% width
 - [mechanic] Desktop screens 2 and 4 = the live layout before PR #14 (heatmap | calendar / speed; rests | trips); repeats removed, last-week trips/rests/charges cards dropped

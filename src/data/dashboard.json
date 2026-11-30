@@ -59,7 +59,8 @@
    "kwhEst": 0.0,
    "cost": 29.33,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 16.32
   },
   {
    "date": "2026-11-12",
@@ -71,7 +72,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 10.62
   },
   {
    "date": "2026-11-13",
@@ -83,7 +85,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 10.32
   },
   {
    "date": "2026-11-14",
@@ -95,7 +98,8 @@
    "kwhEst": 0.0,
    "cost": 22.65,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 9.76
   },
   {
    "date": "2026-11-15",
@@ -107,7 +111,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 11.62
   },
   {
    "date": "2026-11-16",
@@ -119,7 +124,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 7.5
   },
   {
    "date": "2026-11-17",
@@ -131,7 +137,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 4.95
   },
   {
    "date": "2026-11-18",
@@ -143,7 +150,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 6.56
   },
   {
    "date": "2026-11-19",
@@ -155,7 +163,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 4.31
   },
   {
    "date": "2026-11-20",
@@ -167,7 +176,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 6.92
   },
   {
    "date": "2026-11-21",
@@ -179,7 +189,8 @@
    "kwhEst": 0.0,
    "cost": 34.54,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 6.48
   },
   {
    "date": "2026-11-22",
@@ -191,7 +202,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 9.31
   },
   {
    "date": "2026-11-23",
@@ -203,7 +215,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 5.89
   },
   {
    "date": "2026-11-24",
@@ -215,7 +228,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 6.3
   },
   {
    "date": "2026-11-25",
@@ -227,7 +241,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 12.6
   },
   {
    "date": "2026-11-26",
@@ -239,7 +254,8 @@
    "kwhEst": 0.0,
    "cost": 32.07,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 10.9
   },
   {
    "date": "2026-11-27",
@@ -251,7 +267,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 7.08
   },
   {
    "date": "2026-11-28",
@@ -263,7 +280,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 10.31
   },
   {
    "date": "2026-11-29",
@@ -275,7 +293,8 @@
    "kwhEst": 0.0,
    "cost": 0.0,
    "costEst": 0.0,
-   "pending": false
+   "pending": false,
+   "kwhUsed": 5.62
   }
  ],
  "SOH_RATED_KWH": 71.2,
