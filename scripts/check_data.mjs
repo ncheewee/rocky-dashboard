@@ -25,6 +25,21 @@ for (const c of d.CHARGES ?? []) {
   if (typeof c.site !== "string" || c.site.length > 60 || /[0-9#]/.test(c.site) || /\b(road|rd|street|avenue|ave|drive|lane|jalan|lorong|blk|block|unit|level)\b/i.test(c.site))
     bad.push(`CHARGES site "${c.site}" is not a plain development name`);
 }
+// WEEKS (optional): Mon–Sun, contiguous, inside START_DATE..TODAY, at least one full week once 7+ days exist
+if (d.WEEKS !== undefined) {
+  if (!Array.isArray(d.WEEKS) || !d.WEEKS.length) bad.push("WEEKS must be a non-empty array");
+  else {
+    d.WEEKS.forEach((w, i) => {
+      if (new Date(w.start + "T00:00:00Z").getUTCDay() !== 1) bad.push(`WEEKS[${i}] does not start on a Monday`);
+      if (w.from < d.START_DATE || w.to > d.TODAY) bad.push(`WEEKS[${i}] outside START_DATE..TODAY`);
+      if (typeof w.partial !== "boolean" || !Array.isArray(w.notes) || !Array.isArray(w.speed) || !Array.isArray(w.trips)) bad.push(`WEEKS[${i}] shape`);
+      if (i && w.start <= d.WEEKS[i - 1].start) bad.push("WEEKS not in order");
+      if (!w.partial && w.days !== 7) bad.push(`WEEKS[${i}] full week with ${w.days} days`);
+    });
+    if (d.DAILY.length >= 13 && !d.WEEKS.some((w) => !w.partial)) bad.push("no full week in WEEKS");
+  }
+}
+if (d.TRENDS !== undefined && !(Array.isArray(d.TRENDS) && d.TRENDS.every((t) => typeof t.label === "string" && typeof t.value === "string"))) bad.push("TRENDS shape");
 if (/(password|token|secret|api[_-]?key)/i.test(JSON.stringify(d))) bad.push("looks like a credential in the data");
 if (bad.length) { console.error("dashboard.json contract check FAILED:\n- " + bad.join("\n- ")); process.exit(1); }
 console.log(`dashboard.json OK: schema ${d.schemaVersion}, ${d.DAILY.length} days through ${d.TODAY}, updated ${d.UPDATED}`);

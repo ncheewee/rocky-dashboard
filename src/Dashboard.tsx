@@ -1,6 +1,6 @@
 import { Page, Section, Image, useState, useEffect, useRef, useGrokTheme } from "./kit";
 import type { ReactNode } from "react";
-import type { DashboardData, Bucket, Day } from "./data/types";
+import type { DashboardData, Bucket, Day, Week, Note, Tile, Stat } from "./data/types";
 import raw from "./data/dashboard.json";
 import carPng from "./assets/car-topdown-3x.png";
 
@@ -9,10 +9,16 @@ import carPng from "./assets/car-topdown-3x.png";
 const DATA = raw as unknown as DashboardData;
 const {
   UPDATED, READINGS_TO, START_DATE, TODAY, DELIVERY, WARRANTY_END, WARRANTY_Y8,
-  WEEKLY, MONTHLY, DAILY, SOH_RATED_KWH, SOH, SOC_RAW, SOC_DAYS, CHARGES, SPEED, DRIVE_MIN,
-  TRIPS_LONGEST, TRIPS_RECENT, INSIGHTS, TILES, STATS, DRIVES, EFF_DAY, EFF_BINS, RESTS, REST_SUM,
-  TYRE_COLD, TYRE_HOT, STYLE_TRIPS, STYLE_PEAK, STYLE,
+  SOH_RATED_KWH, SOH, SOC_RAW, TRIPS_LONGEST, TRIPS_RECENT, INSIGHTS, TILES, STATS, EFF_BINS, TYRE_HOT,
 } = DATA;
+const { DAILY, CHARGES, SPEED, DRIVE_MIN, DRIVES, EFF_DAY, RESTS, REST_SUM, TYRE_COLD, STYLE_TRIPS, STYLE_PEAK, STYLE } = DATA;
+const WEEKS: Week[] = DATA.WEEKS ?? [];
+const TRENDS: Note[] = DATA.TRENDS ?? [];
+// partial weeks (fewer than 7 days of data) are shown but never a baseline
+const FULL_WEEKS = WEEKS.filter((w) => !w.partial);
+const LAST_WK: Week | undefined = FULL_WEEKS[FULL_WEEKS.length - 1] ?? WEEKS[WEEKS.length - 1];
+const PREV_WK: Week | undefined = LAST_WK ? [...FULL_WEEKS].reverse().find((w) => w.start < LAST_WK.start) : undefined;
+const WEEK_BUCKETS: Bucket[] = WEEKS.map((w) => ({ label: w.label, short: w.label.replace(/ [A-Z][a-z]{2}$/, ""), km: w.km, kwh: w.kwh, kwhEst: w.kwhEst, cost: w.cost, costEst: w.costEst, pending: w.pending, partial: w.partial }));
 
 
 // lo/hi: displayed SOC is whole %, so +-1 pt on the SOC gained (soh_lo / soh_hi)
@@ -135,6 +141,19 @@ function Icon({ name }: { name: string }) {
           <path d="M4 3.5V7h3.5M16 16.5V13h-3.5" {...s} />
         </g>
       )}
+      {name === "clock" && (
+        <g>
+          <circle cx="10" cy="10" r="7" {...s} />
+          <path d="M10 6v4l3 2" {...s} />
+        </g>
+      )}
+      {name === "alert" && (
+        <g>
+          <path d="M10 3l8 14H2z" {...s} />
+          <path d="M10 8.5v3.5" {...s} />
+          <circle cx="10" cy="14.6" r="1.1" fill="#FFFFFF" />
+        </g>
+      )}
       {name === "plug" && (
         <g>
           <path d="M7 3v4M13 3v4M5 7h10v3a5 5 0 0 1-10 0zM10 15v3" {...s} />
@@ -202,7 +221,7 @@ function tileDetail(t: (typeof TILES)[number]): string[] {
       return lines;
     }
     case "Efficiency": {
-      const ranked = SPEED.filter((s) => s.eff != null) as { band: string; eff: number }[];
+      const ranked = SPEED.filter((s) => s.eff != null && s.km >= 5) as { band: string; eff: number }[];
       const best = ranked.reduce((a, s) => (s.eff < a.eff ? s : a), ranked[0]);
       const crawl = SPEED.find((s) => s.band.startsWith("0"));
       const parked = (t.note.match(/([\d.]+) incl/) || [])[1];
@@ -254,15 +273,89 @@ function tileDetail(t: (typeof TILES)[number]): string[] {
   }
 }
 
+// ---- Last week tiles: the week's value + week-on-week change vs the previous full week ----
+type Tone = "good" | "bad" | "flat";
+type TileV = Tile & { delta?: { text: string; tone: Tone }; spark?: { v: number | null; partial: boolean }[]; detail?: string[] };
+function wow(cur: number | null | undefined, prev: number | null | undefined, better: "lower" | "higher" | "none", unit: "pct" | "pt" = "pct"): TileV["delta"] {
+  if (cur == null || prev == null || (unit === "pct" && prev === 0)) return undefined;
+  const d = unit === "pct" ? ((cur - prev) / Math.abs(prev)) * 100 : cur - prev;
+  const r = Math.round(Math.abs(d) * (unit === "pt" ? 10 : 1)) / (unit === "pt" ? 10 : 1);
+  const text = r === 0 ? "±0" + (unit === "pct" ? "%" : " pt") : `${d > 0 ? "▲" : "▼"}${r}${unit === "pct" ? "%" : " pt"}`;
+  const tone: Tone = r === 0 || better === "none" ? "flat" : (d < 0) === (better === "lower") ? "good" : "bad";
+  return { text, tone };
+}
+const n1 = (v: number | null | undefined, unit = "") => (v == null ? "–" : `${v}${unit}`);
+const TILE_SER: Partial<Record<string, (w: Week) => number | null | undefined>> = {
+  Driven: (w) => w.km, Efficiency: (w) => w.kwh100, "Per 100 km": (w) => w.sgd100, Drives: (w) => w.drives, "Drive time": (w) => w.driveH,
+  "Harsh events": (w) => w.harsh100, "Battery health": (w) => w.soh?.rel, "Spent charging": (w) => w.spend,
+};
+function weekTiles(): TileV[] {
+  return weekTiles0().map((t) => { const f = TILE_SER[t.label]; return f && WEEKS.length > 1 ? { ...t, spark: WEEKS.map((w) => ({ v: f(w) ?? null, partial: w.partial })) } : t; });
+}
+function weekTiles0(): TileV[] {
+  const w = LAST_WK, p = PREV_WK;
+  if (!w) return TILES;
+  const vs = p ? `vs ${p.label}` : "";
+  return [
+    { icon: "route", color: "#2F80ED", value: `${n1(w.km)} km`, label: "Driven", note: `${w.label} · ${w.km == null ? "–" : Math.round(w.km / w.days)} km a day`, delta: wow(w.km, p?.km, "none"), detail: [`${w.label}`, p ? `${p.km} km ${vs}` : ""] },
+    { icon: "bolt", color: "#00A3B4", value: n1(w.kwh100), unit: "kWh/100 km", label: "Efficiency", note: `measured · ${n1(w.kwh100All)} incl. parked`, delta: wow(w.kwh100, p?.kwh100, "lower"), detail: [`driving ${n1(w.kwh100)} · parked-in ${n1(w.kwh100All)}`, p ? `${n1(p.kwh100)} ${vs}` : ""] },
+    { icon: "coin", color: "#F2994A", value: w.sgd100 == null ? "–" : `S$${w.sgd100.toFixed(2)}`, label: "Per 100 km", note: "est. at S$0.58 per kWh", delta: wow(w.sgd100, p?.sgd100, "lower"), detail: [`est. ${n1(w.kwh100All)} kWh × S$0.58`, p?.sgd100 != null ? `S$${p.sgd100.toFixed(2)} ${vs}` : ""] },
+    { icon: "range", color: "#27AE60", value: `${w.drives}`, label: "Drives", note: `${w.kmInt ? Math.round((w.kmInt / Math.max(1, w.drives)) * 10) / 10 : "–"} km avg`, delta: wow(w.drives, p?.drives, "none"), detail: [`${w.drives} drives`, p ? `${p.drives} ${vs}` : ""] },
+    { icon: "clock", color: "#6C5CE7", value: `${n1(w.driveH)} h`, label: "Drive time", note: "behind the wheel", delta: wow(w.driveH, p?.driveH, "none"), detail: [`${n1(w.driveH)} h`, p ? `${n1(p.driveH)} h ${vs}` : ""] },
+    { icon: "alert", color: "#E0453A", value: n1(w.harsh100), unit: "/100 km", label: "Harsh events", note: `${w.harshAcc} accel · ${w.harshBrk} brake`, delta: wow(w.harsh100, p?.harsh100, "lower"), detail: [`${w.harshAcc + w.harshBrk} in ${w.kmInt} km`, p ? `${n1(p.harsh100)} /100 km ${vs}` : ""] },
+    { icon: "battery", color: "#9B51E0", value: w.soh ? `${w.soh.rel}%` : "–", label: "Battery health", note: w.soh ? `${w.soh.kwh} kWh · ±1.5 pt` : "no full charge", delta: wow(w.soh?.rel, p?.soh?.rel, "none", "pt"), detail: w.soh ? [`${w.soh.kwh} kWh vs ${SOH_RATED_KWH} kWh rated`, `${w.soh.pctNew}% of new · ±1.5 pt`] : [] },
+    { icon: "plug", color: "#EB5757", value: `S$${w.spend.toFixed(2)}`, label: "Spent charging", note: `${w.kwhBilled} kWh · ${w.charges} session${w.charges === 1 ? "" : "s"}`, delta: wow(w.spend, p?.spend, "none"), detail: [w.sites.join(" · "), p ? `S$${p.spend.toFixed(2)} ${vs}` : ""].filter(Boolean) },
+  ];
+}
+// ---- Overall tiles: the overall value + a weekly sparkline (partial weeks drawn hollow) ----
+function allTiles(): TileV[] {
+  const ser = (f: (w: Week) => number | null | undefined) => WEEKS.map((w) => ({ v: f(w) ?? null, partial: w.partial }));
+  const by: Partial<Record<string, (w: Week) => number | null | undefined>> = {
+    Driven: (w) => w.km, Efficiency: (w) => w.kwh100, "Real full range": (w) => w.rangeKm, "Per 100 km": (w) => w.sgd100,
+    Odometer: (w) => w.odo, "Regen share": (w) => w.regenPct, "Battery health": (w) => w.soh?.rel, "Spent charging": (w) => w.spend,
+  };
+  return TILES.map((t) => { const f = by[t.label.startsWith("Driven") ? "Driven" : t.label]; return f && WEEKS.length > 1 ? { ...t, spark: ser(f) } : t; });
+}
+function toneColor(tone: Tone, dark: boolean, tertiary: string): string {
+  return tone === "good" ? (dark ? "#5DD47A" : "#1E7E34") : tone === "bad" ? (dark ? "#FF7A6E" : "#C62828") : tertiary;
+}
+function Delta({ d }: { d?: TileV["delta"] }) {
+  const theme = useGrokTheme();
+  if (!d) return null;
+  return <span style={{ fontSize: 13, fontWeight: 700, lineHeight: "16px", color: toneColor(d.tone, isDarkTheme(theme), theme.text.tertiary), whiteSpace: "nowrap" }}>{d.text}</span>;
+}
+function Spark({ pts, color }: { pts: { v: number | null; partial: boolean }[]; color: string }) {
+  const { ref, w } = useWidth();
+  const theme = useGrokTheme();
+  const vals = pts.map((p) => p.v).filter((v): v is number => v != null);
+  const H = 22, P = 4;
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const n = pts.length;
+  const x = (i: number) => P + (n <= 1 ? 0 : (i / (n - 1)) * Math.max(1, w - 2 * P));
+  const y = (v: number) => (hi === lo ? H / 2 : H - P - ((v - lo) / (hi - lo)) * (H - 2 * P));
+  const seg = pts.map((p, i) => (p.v == null ? null : { x: x(i), y: y(p.v), partial: p.partial })).filter((q): q is { x: number; y: number; partial: boolean } => q !== null);
+  return (
+    <div ref={ref} style={{ width: "100%", height: H, minWidth: 0 }}>
+      {w > 0 && vals.length > 0 && (
+        <svg width={w} height={H} style={{ display: "block", overflow: "visible" }} aria-hidden="true">
+          {seg.length > 1 && <polyline points={seg.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
+          {seg.map((q, i) => <circle key={i} cx={q.x} cy={q.y} r={i === seg.length - 1 ? 3.5 : 2.5} fill={q.partial ? theme.bg.base : color} stroke={color} strokeWidth={q.partial ? 1.5 : 0} />)}
+        </svg>
+      )}
+    </div>
+  );
+}
+
 function Tiles() {
   const theme = useGrokTheme();
   const { ref, w } = useWidth();
   const cols = DESK ? 8 : w > 0 && w < 600 ? 2 : 4;
   const [tip, setTip] = useState<number | null>(null);
+  const tiles: TileV[] = LAST_WK ? weekTiles() : allTiles();
   return (
     <div ref={ref} style={{ minWidth: 0, flexShrink: DESK ? 0 : undefined }}>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: DESK ? 10 : 12 }}>
-        {TILES.map((t, i) => DESK ? (
+        {tiles.map((t, i) => DESK ? (
           <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: "7px 10px 8px", display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap" }}>
               <div style={{ width: 24, height: 24, borderRadius: 7, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -270,11 +363,13 @@ function Tiles() {
               </div>
               <span style={{ fontSize: 22, fontWeight: 700, lineHeight: "26px", color: theme.text.primary, letterSpacing: "-0.01em" }}>{t.value}</span>
               {t.unit && <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{t.unit}</span>}
+              <Delta d={t.delta} />
             </div>
             <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px" }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
+            {t.spark && <Spark pts={t.spark} color={t.color} />}
             {tip === i && (
               <div role="tooltip" style={{ position: "absolute", top: "100%", [i >= 6 ? "right" : "left"]: 0, marginTop: 6, zIndex: 9, minWidth: "100%", background: theme.bg.elevated, color: theme.text.primary, border: `1px solid ${theme.border.default}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: "18px", whiteSpace: "nowrap", boxShadow: isDarkTheme(theme) ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(20,20,20,0.16)" }}>
-                {tileDetail(t).map((ln, k) => (
+                {(t.detail ?? tileDetail(t)).filter(Boolean).map((ln, k) => (
                   <div key={k} style={{ fontWeight: k === 0 ? 700 : 400, color: k === 0 ? theme.text.primary : theme.text.secondary }}>{ln}</div>
                 ))}
               </div>
@@ -291,8 +386,10 @@ function Tiles() {
             <div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
               <span style={{ fontSize: DESK ? 22 : 28, fontWeight: 700, lineHeight: DESK ? "26px" : "32px", color: theme.text.primary, letterSpacing: "-0.01em" }}>{t.value}</span>
               {t.unit && <span style={{ fontSize: 14, fontWeight: 600, color: theme.text.secondary }}>{t.unit}</span>}
+              <Delta d={t.delta} />
             </div>
             <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: DESK ? "16px" : "17px" }}>{t.note}</span>
+            {t.spark && <Spark pts={t.spark} color={t.color} />}
           </div>
         ))}
       </div>
@@ -383,19 +480,20 @@ type View = { lo: number; hi: number };
 function ComboPanel() {
   const theme = useGrokTheme();
   const c = theme.dataviz.categorical;
+  // Distance & Energy bars; Daily / Weekly (Mon–Sun, partial weeks faded) / Monthly
   const [period, setPeriodRaw] = useState<"month" | "week" | "day">("day");
   const [view, setView] = useState<View | null>(null);
+  const setPeriod = (p: "month" | "week" | "day") => { setPeriodRaw(p); setView(null); };
   const [panning, setPanning] = useState(false);
   const { ref, w, h } = useWidth();
   const narrow = w < 560;
-  const all: Bucket[] = period === "month" ? MONTHLY : period === "week" ? WEEKLY : DAILY;
+  const all: Bucket[] = period === "month" ? DATA.MONTHLY : period === "week" ? WEEK_BUCKETS : DAILY;
   const n = all.length;
   const minSpan = Math.min(n, period === "day" ? 3 : 1);
   const defSpan = period === "day" && narrow && !DESK ? Math.min(7, n) : n;
   const v: View = view ?? { lo: n - defSpan, hi: n };
   const span = v.hi - v.lo;
   const isDefault = Math.abs(v.lo - (n - defSpan)) < 0.01 && Math.abs(span - defSpan) < 0.01;
-  const setPeriod = (p: "month" | "week" | "day") => { setPeriodRaw(p); setView(null); };
   const H = DESK ? Math.max(90, h) : narrow ? 320 : 360;
   const L = narrow ? 40 : 52, T = DESK ? 26 : 34, B = 34;
   const ph = H - T - B, base = T + ph;
@@ -404,15 +502,9 @@ function ComboPanel() {
   const rows = inView.length ? inView : all;
   const leftMax = niceCeil(Math.max(1, ...rows.map((r) => Math.max(r.km ?? 0, r.kwh + r.kwhEst))) * 1.12);
   const div = [4, 3, 5].find((d) => Number.isInteger(leftMax / d) && (leftMax / d) % (leftMax / d >= 10 ? 5 : 1) === 0) ?? 4;
-  const costMax = Math.max(0, ...rows.map((r) => r.cost + r.costEst));
-  const rawRight = (costMax > 0 ? costMax : Math.max(0, ...all.map((r) => r.cost + r.costEst))) * 1.12 / div;
-  const rp = Math.pow(10, Math.floor(Math.log10(rawRight > 0 ? rawRight : 1)));
-  const rn = rawRight / rp;
-  const rightMax = (rn <= 1 ? 1 : rn <= 2 ? 2 : rn <= 5 ? 5 : 10) * rp * div;
-  const R = Math.max(narrow ? 46 : 60, 12 + `S$${rightMax}`.length * 8.2);
+  const R = 12;
   const pw = Math.max(10, w - L - R);
   const yl = (x: number) => base - (x / leftMax) * ph;
-  const yr = (x: number) => base - (x / rightMax) * ph;
   const bw = pw / Math.max(0.5, span);
   const barW = Math.max(6, Math.min(bw * 0.3, 44));
   const cx = (i: number) => L + (i + 0.5 - v.lo) * bw;
@@ -422,15 +514,6 @@ function ComboPanel() {
   const extra = panning ? Math.ceil(span) + 1 : 0;
   const i0 = Math.max(0, Math.floor(v.lo) - 1 - extra), i1 = Math.min(n, Math.ceil(v.hi) + 1 + extra);
   const drawn = all.slice(i0, i1).map((r, k) => ({ r, i: i0 + k }));
-  const pts = drawn.map(({ r, i }) => ({ x: cx(i), y: yr(r.cost + r.costEst), est: r.costEst > 0 }));
-  const costLabel = (r: Bucket) => {
-    const x = r.cost + r.costEst;
-    const s = x === 0 ? "S$0" : `S$${x.toFixed(2)}`;
-    return r.costEst > 0 ? `≈${s}` : s;
-  };
-  const line = smoothPath(pts);
-  const first = pts[0], lastP = pts[pts.length - 1];
-  const area = first && lastP && pts.length > 1 ? `${line} L${lastP.x},${base} L${first.x},${base} Z` : "";
   const labelEvery = Math.max(1, Math.ceil((narrow ? 22 : DESK ? 56 : 40) / bw));
 
   // ---- gestures: one finger / mouse drag = pan, two fingers = pinch-zoom x, double-tap = reset ----
@@ -565,20 +648,20 @@ function ComboPanel() {
   const comboLegend = [
     { kind: "bar" as const, color: c[0], label: "km" },
     { kind: "bar" as const, color: c[1], label: "kWh" },
-    { kind: "line" as const, color: c[2], label: "S$" },
     ...(rows.some((r) => r.pending) ? [{ kind: "box" as const, color: theme.text.tertiary, label: "pending" }] : []),
+    ...(rows.some((r) => r.partial) ? [{ kind: "bar" as const, color: c[0] + "59", label: "partial week" }] : []),
   ];
   const comboPills = (
-        <Pills<"month" | "week" | "day">
-          options={[{ value: "day", label: "Daily" }, { value: "week", label: "Weekly" }, { value: "month", label: "Monthly" }]}
-          value={period}
-          onChange={(v: "month" | "week" | "day") => setPeriod(v)}
-        />
+    <Pills<"month" | "week" | "day">
+      options={[{ value: "day", label: "Daily" }, { value: "week", label: "Weekly" }, { value: "month", label: "Monthly" }]}
+      value={period}
+      onChange={(p: "month" | "week" | "day") => setPeriod(p)}
+    />
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
-        <HeadRow title="Distance, energy and cost">
+        <HeadRow title="Distance & Energy">
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
             {comboPills}
             <ChartLegend items={comboLegend} />
@@ -603,7 +686,7 @@ function ComboPanel() {
             {!isDefault && (
               <button type="button" onClick={() => setView(null)} style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", fontSize: 13, fontWeight: 700, lineHeight: "16px", padding: "5px 12px", borderRadius: 999, border: `1.5px solid ${c[2]}`, background: theme.bg.base, color: theme.text.primary, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}>↺ Reset</button>
             )}
-          <svg width={w} height={H} style={{ display: "block", pointerEvents: "none" }} role="img" aria-label="Distance, energy charged and cost over time">
+          <svg width={w} height={H} style={{ display: "block", pointerEvents: "none" }} role="img" aria-label="Distance and energy charged over time">
             <defs>
               <linearGradient id="costFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={c[2]} stopOpacity={0.22} />
@@ -614,11 +697,9 @@ function ComboPanel() {
               <g key={f}>
                 <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
                 <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{Math.round(leftMax * f)}</text>
-                <text x={w - R + 8} y={base - f * ph + 5} textAnchor="start" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(rightMax * f)}`}</text>
               </g>
             ))}
             {!DESK && <text x={0} y={T - 16} textAnchor="start" fontSize={FS} fill={theme.text.tertiary}>km · kWh</text>}
-            {!DESK && <text x={w} y={T - 16} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>S$</text>}
             <svg x={L} y={0} width={pw} height={H} overflow="hidden">
             <g ref={plot} transform={`translate(${-L},0)`}>
             {drawn.map(({ r, i }) => {
@@ -627,7 +708,7 @@ function ComboPanel() {
               const etot = r.kwh + r.kwhEst;
               const showVals = barW >= 12;
               return (
-                <g key={r.label}>
+                <g key={r.label} opacity={r.partial ? 0.35 : 1}>
                   {r.km === null ? (
                     <rect x={kx} y={base - 22} width={barW} height={22} fill="none" stroke={theme.border.strong} strokeDasharray="4 3" rx={3} />
                   ) : (
@@ -641,33 +722,6 @@ function ComboPanel() {
                   {etot > 0 && showVals && <text x={ex + barW / 2} y={yl(etot) - 6} textAnchor="middle" fontSize={13} fontWeight={600} fill={theme.text.secondary}>{`${r.kwhEst > 0 ? "≈" : ""}${Math.round(etot)}`}</text>}
                   {(n - 1 - i) % labelEvery === 0 && <text x={cx(i)} y={base + 22} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{narrow && r.short ? r.short : r.label}</text>}
                 </g>
-              );
-            })}
-            {area && <path d={area} fill="url(#costFill)" />}
-            {pts.length > 1 && <path d={line} fill="none" stroke={c[2]} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />}
-            {pts.map((p, i) => (
-              <circle key={`c${i}`} cx={p.x} cy={p.y} r={p.est ? 5.5 : 5} fill={p.est ? theme.bg.base : c[2]} stroke={p.est ? c[2] : theme.bg.base} strokeWidth={p.est ? 2.5 : 2} strokeDasharray={p.est ? "3 2" : undefined} />
-            ))}
-            {drawn.map(({ r }, i) => {
-              const p = pts[i];
-              if (!p) return null;
-              if (r.cost + r.costEst === 0) return null;
-              const s = costLabel(r);
-              const tw = s.length * 7.8;
-              const dk = isDarkTheme(theme);
-              const ink = dk ? "#7EEBF2" : "#0A6670";
-              const shadow = { textShadow: dk ? "0 1px 3px rgba(0,0,0,0.9)" : "0 1px 2px rgba(0,0,0,0.22)" };
-              // Daily: always horizontal above the dot. Week/month may rotate if the bucket is too narrow.
-              if (period === "day" || tw <= bw - 4) {
-                const valYs = barW >= 12 ? [r.km === null ? null : yl(r.km) - 6, r.kwh + r.kwhEst > 0 ? yl(r.kwh + r.kwhEst) - 6 : null].filter((v): v is number => v !== null) : [];
-                let ly = p.y - 12;
-                if (valYs.some((v) => Math.abs(v - ly) < 16)) ly = Math.min(...valYs) - 18;
-                if (ly < 14) ly = 14;
-                return <text key={`l${i}`} x={p.x} y={ly} textAnchor="middle" fontSize={13} fontWeight={700} fill={ink} style={shadow}>{s}</text>;
-              }
-              const up = p.y - 12 - tw >= 4;
-              return (
-                <text key={`l${i}`} x={p.x} y={up ? p.y - 11 : p.y + 11} textAnchor={up ? "start" : "end"} dominantBaseline="central" transform={`rotate(-90 ${p.x} ${up ? p.y - 11 : p.y + 11})`} fontSize={13} fontWeight={700} fill={ink} style={shadow}>{s}</text>
               );
             })}
             </g>
@@ -691,7 +745,8 @@ function SohPanel() {
   const dv = theme.dataviz;
   const hc = dv.categorical[0];
   const risk = "#E0453A";
-  const [view, setView] = useState<"10y" | "zoom">(DESK ? "zoom" : "10y");
+  // Last 3 months (a trailing ~100-day window, at least the first 3 months after delivery) / 10 years with the warranty line
+  const [view, setView] = useState<"10y" | "zoom">("zoom");
   const [tip, setTip] = useState<number | null>(null);
   const zoom = view === "zoom";
   const { ref, w, h } = useWidth();
@@ -700,26 +755,33 @@ function SohPanel() {
   const L = 48, R = DESK ? 14 : 18, T = DESK ? 6 : 22, B = DESK ? 32 : 38;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const t0 = utc(DELIVERY), t1 = utc(WARRANTY_END), t8 = utc(WARRANTY_Y8);
-  const xMin = zoom ? utc("2026-11-01") : t0;
-  const xMax = zoom ? utc("2027-02-28") : t1;
-  const yMin = zoom ? 95 : 50, yMax = zoom ? 115 : 120;
+  const D = 86400000;
+  const zEnd = Math.max(utc(TODAY), t0 + 90 * D) + 10 * D;
+  const xMin = zoom ? zEnd - 100 * D : t0;
+  const xMax = zoom ? zEnd : t1;
+  const yMin = zoom ? 95 : 50, yMax = 108;
   const x = (t: number) => L + ((t - xMin) / (xMax - xMin)) * pw;
   const y = (v: number) => T + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
   const warr = (t: number) => (t <= t8 ? 100 - (30 * (t - t0)) / (t8 - t0) : 70 - (8 * (t - t8)) / (t1 - t8));
-  const yTicks = (zoom ? [100, 95, 105, 110, 115] : [62, 70, 100, 50, 120, 110, 90, 80])
+  const yTicks = (zoom ? [100, 95, 105] : [62, 70, 100, 50, 90, 80])
     .reduce<number[]>((a, v) => (a.every((u) => Math.abs(((u - v) / (yMax - yMin)) * ph) >= 16) ? [...a, v] : a), []);
+  const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthTicks: { t: number; label: string }[] = [];
+  for (let d = new Date(xMin); d.getTime() <= xMax; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
+    const m0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+    if (m0 >= xMin + 5 * D) monthTicks.push({ t: m0, label: narrow || d.getUTCMonth() !== 0 ? MN[d.getUTCMonth()] ?? "" : `Jan ${d.getUTCFullYear()}` });
+  }
   const xTicks = zoom
-    ? [
-        { t: utc("2026-11-01"), label: narrow ? "Nov" : "1 Nov 2026" },
-        { t: utc("2026-12-01"), label: narrow ? "Dec" : "1 Dec" },
-        { t: utc("2027-01-01"), label: narrow ? "Jan" : "1 Jan 2027" },
-        { t: utc("2027-02-01"), label: narrow ? "Feb" : "1 Feb" },
-      ]
+    ? monthTicks
     : (narrow ? [2026, 2031, 2036] : [2026, 2028, 2030, 2032, 2034, 2036]).map((yr) => ({ t: utc(`${yr}-11-10`), label: narrow ? `${yr}` : `Nov ${yr}` }));
   const wa = Math.max(xMin, t0);
   const pts = SOH.map((p) => ({ x: x(utc(p.date)), y: y(p.rel), hi: y(p.hi), lo: y(p.lo) }));
-  const l = pts[pts.length - 1];
-  const last = SOH[SOH.length - 1];
+  // ±1.5 pt uncertainty band (displayed SOC is whole %)
+  const band = pts.length > 1 ? `M${SOH.map((p) => `${x(utc(p.date))},${y(p.rel + 1.5)}`).join(" L")} L${[...SOH].reverse().map((p) => `${x(utc(p.date))},${y(p.rel - 1.5)}`).join(" L")} Z` : "";
+  const wkIdx: number | undefined = undefined;
+  const li = SOH.length - 1;
+  const l = pts[li];
+  const last = SOH[li];
   const pill = last ? `${last.rel}%` : "";
   const pillW = pill.length * 8.4 + 18;
   const pillRight = l ? l.x + 16 + pillW < w - R : true;
@@ -729,21 +791,21 @@ function SohPanel() {
   const wd = w8 ? `M${wx0},${wy0} L${w8.x},${w8.y} L${wx1},${wy1}` : `M${wx0},${wy0} L${wx1},${wy1}`;
   const sohLegend = [
     { kind: "dot" as const, color: hc, label: `Health (${SOH_RATED_KWH} kWh rated = 100%)` },
+    { kind: "band" as const, color: hc, label: "±1.5 pt" },
     { kind: "dash" as const, color: dv.other, label: "Warranty 70% at yr 8 · 62% at yr 10" },
   ];
   const sohPills = (
-        <Pills<"10y" | "zoom">
-          options={DESK
-            ? [{ value: "zoom", label: "First 3 months" }, { value: "10y", label: "10 years" }]
-            : [{ value: "10y", label: "10 years" }, { value: "zoom", label: "First 3 months" }]}
-          value={view}
-          onChange={(v: "10y" | "zoom") => setView(v)}
-        />
+    <Pills<"10y" | "zoom"> options={[{ value: "zoom", label: "Last 3 months" }, { value: "10y", label: "10 years" }]} value={view} onChange={(v: "10y" | "zoom") => setView(v)} />
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
-        <HeadRow title="Battery health vs warranty">{sohPills}</HeadRow>
+        <HeadRow title="Battery health vs warranty">
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+            {sohPills}
+            <ChartLegend items={sohLegend.slice(1)} />
+          </div>
+        </HeadRow>
       ) : (
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between", flex: "none" }}>
         {sohPills}
@@ -781,11 +843,12 @@ function SohPanel() {
             {w8 && <circle cx={wx1} cy={wy1} r={4} fill={dv.other} />}
             {w8 && <text x={w8.x - 10} y={w8.y + 16} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "70% by 2034" : "70% by Nov 2034"}</text>}
             {!zoom && <text x={w - R} y={y(62) + 22} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "62% by 2036" : "62% by Nov 2036"}</text>}
+            {band && <path d={band} fill={hc} fillOpacity={0.16} stroke="none" />}
             {pts.length > 1 && <path d={smoothPath(pts)} fill="none" stroke={hc} strokeWidth={2.5} strokeLinecap="round" />}
             {pts.map((p, i) => (
               <g key={i} onPointerEnter={() => { if (DESK) setTip(i); }} onPointerLeave={() => { if (DESK) setTip(null); }} style={{ cursor: DESK ? "pointer" : undefined }}>
                 <circle cx={p.x} cy={p.y} r={12} fill={hc} fillOpacity={0} />
-                <circle cx={p.x} cy={p.y} r={tip === i ? 6 : 4.5} fill={hc} />
+                <circle cx={p.x} cy={p.y} r={tip === i || i === wkIdx ? 6 : 4.5} fill={hc} fillOpacity={1} />
               </g>
             ))}
             {l && last && (() => {
@@ -908,28 +971,49 @@ function DistanceCalendar() {
   );
 }
 
-const SOC_PTS = SOC_RAW.split(";").map((s) => {
+const SOC_ALL = SOC_RAW.split(";").map((s) => {
   const p = s.split(",");
   return { m: Number(p[0]), v: Number(p[1]), st: p[2] ?? "p" };
 });
 const STATE_COLORS: Record<string, string> = { c: "#27AE60", d: "#2F80ED", p: "#9AA3AD" };
 
+type Rng = "week" | "month" | "max";
+const RNG_OPTS: { value: Rng; label: string }[] = [{ value: "week", label: "Last week" }, { value: "month", label: "Last month" }, { value: "max", label: "Max" }];
+// [from, to] ISO dates for a panel range: last full Mon–Sun week, the 30 days to the latest data, or everything
+function rngDates(r: Rng): [string, string] {
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  if (r === "week" && LAST_WK) return [LAST_WK.from, LAST_WK.to];
+  if (r === "month") { const f = iso(utc(TODAY) - 29 * 86400000); return [f < START_DATE ? START_DATE : f, TODAY]; }
+  return [START_DATE, TODAY];
+}
+function socSlice(from: string, to: string) {
+  // SOC minutes count from START_DATE 00:00; re-base on `from` (one point before for continuity)
+  const off = (utc(from) - utc(START_DATE)) / 60000;
+  const days = Math.round((utc(to) - utc(from)) / 86400000) + 1, end = off + days * 1440;
+  const i0 = Math.max(0, SOC_ALL.findIndex((p) => p.m >= off) - 1);
+  return { days, pts: SOC_ALL.slice(i0).filter((p) => p.m <= end).map((p) => ({ ...p, m: Math.max(0, p.m - off) })) };
+}
 function SocChart() {
   const theme = useGrokTheme();
+  const [rng, setRng] = useState<Rng>("week");
+  const [sFrom, sTo] = rngDates(rng);
+  const { days: sDays, pts: sPts } = socSlice(sFrom, sTo);
+  const sT0 = sFrom;
+  const rngPills = <Pills<Rng> options={RNG_OPTS} value={rng} onChange={(v: Rng) => setRng(v)} />;
   const { ref, w, h } = useWidth();
   const narrow = w < 560;
   const H = DESK ? Math.max(90, h) : narrow ? 262 : 312;
   const L = 46, R = 10, T = DESK ? 8 : 12, B = 46;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
-  const span = SOC_DAYS * 1440;
+  const span = sDays * 1440;
   const x = (m: number) => L + (m / span) * pw;
   const y = (v: number) => T + ph - (v / 108) * ph;
   const dark = isDarkTheme(theme);
   const weInk = dark ? "#C9A7F5" : "#6C3FA0";
-  const dayW = pw / SOC_DAYS;
+  const dayW = pw / sDays;
   const every = dayW < 18 ? Math.ceil(18 / dayW) : 1;
   const MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const monthLabel = MONS[Number(START_DATE.slice(5, 7)) - 1] ?? "";
+  const monthLabel = MONS[Number(sT0.slice(5, 7)) - 1] ?? "";
   const socLegend = [
     { kind: "line" as const, color: STATE_COLORS.c, label: "Charging" },
     { kind: "line" as const, color: STATE_COLORS.d, label: "Driving" },
@@ -940,10 +1024,14 @@ function SocChart() {
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
         <HeadRow title="Battery charge over time">
-          <ChartLegend items={socLegend} cols={2} align="end" />
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+            {rngPills}
+            <ChartLegend items={socLegend} cols={4} align="end" />
+          </div>
         </HeadRow>
       ) : (
-      <div style={{ flex: "none" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>
+      {rngPills}
       <ChartLegend items={socLegend} />
       </div>
       )}
@@ -956,8 +1044,8 @@ function SocChart() {
                 <text x={L - 8} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`${v}%`}</text>
               </g>
             ))}
-            {Array.from({ length: SOC_DAYS }, (_, d) => {
-              const dt = new Date(utc(START_DATE) + d * 86400000);
+            {Array.from({ length: sDays }, (_, d) => {
+              const dt = new Date(utc(sT0) + d * 86400000);
               const wd = dt.getUTCDay();
               const we = wd === 0 || wd === 6;
               const cxm = x(d * 1440 + 720);
@@ -972,11 +1060,11 @@ function SocChart() {
                 </g>
               );
             })}
-            <line x1={x(SOC_DAYS * 1440)} x2={x(SOC_DAYS * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
+            <line x1={x(sDays * 1440)} x2={x(sDays * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
             <text x={L - 8} y={T + ph + 38} textAnchor="end" fontSize={13} fill={theme.text.tertiary}>{monthLabel}</text>
-            {SOC_PTS.map((b, i) => {
+            {sPts.map((b, i) => {
               if (i === 0) return null;
-              const a = SOC_PTS[i - 1];
+              const a = sPts[i - 1];
               if (!a) return null;
               const asleep = b.m - a.m > 30;
               return (
@@ -1030,23 +1118,29 @@ function SiteMap({ site }: { site?: string }) {
   );
 }
 
-function ChargeCards({ swipe = false }: { swipe?: boolean } = {}) {
+function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: boolean } = {}) {
   const theme = useGrokTheme();
   const { ref, w } = useWidth();
   const N = CHARGES.length;
-  const [idx, setIdx] = useState(N - 1);
+  // wide (desktop screen 3): two cards side by side filling the panel, latest first; swipe / arrows for older
+  const W2 = DESK && wide;
+  const VIS = W2 ? 2 : 1;
+  const LIST = W2 ? [...CHARGES].reverse() : CHARGES;
+  const maxIdx = Math.max(0, N - VIS);
+  const [idx, setIdx] = useState(W2 ? 0 : N - 1);
+  const shown = (k: number) => k >= idx && k < idx + VIS;
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState(false);
   const GAP = 8, MS = 250;
   // deck = phone layout, or desktop window 3: card ~82% wide so neighbours peek in as a swipe hint
   const deck = swipe || !DESK;
-  const cardW = Math.max(1, Math.round(w * 0.82)), side = (w - cardW) / 2;
+  const cardW = Math.max(1, Math.round(W2 ? (w - GAP) / 2 : w * 0.82)), side = W2 ? 0 : (w - cardW) / 2;
   const movedC = useRef(false);
   const ease = `transform ${MS}ms cubic-bezier(0.22, 0.8, 0.3, 1)`;
   const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
   const go = (to: number) => {
     setAnim(true);
-    setIdx(Math.min(N - 1, Math.max(0, to)));
+    setIdx(Math.min(maxIdx, Math.max(0, to)));
     setDx(0);
     window.setTimeout(() => setAnim(false), MS);
   };
@@ -1066,7 +1160,7 @@ function ChargeCards({ swipe = false }: { swipe?: boolean } = {}) {
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       } else if (Math.abs(ddy) > 8) { s.mode = "none"; return; } else return;
     }
-    const edge = (ddx > 0 && idx === 0) || (ddx < 0 && idx === N - 1);
+    const edge = (ddx > 0 && idx === 0) || (ddx < 0 && idx === maxIdx);
     setAnim(false);
     setDx(edge ? ddx * 0.25 : ddx);
   };
@@ -1081,22 +1175,23 @@ function ChargeCards({ swipe = false }: { swipe?: boolean } = {}) {
     go(Math.abs(ddx) > cardW * 0.22 || fast ? idx + (ddx < 0 ? 1 : -1) : idx);
   };
   const arrow = (dir: -1 | 1) => {
-    const dis = dir < 0 ? idx === 0 : idx === N - 1;
+    const dis = dir < 0 ? idx === 0 : idx === maxIdx;
     return (
       <button type="button" aria-label={dir < 0 ? "Previous session" : "Next session"} disabled={dis} onClick={() => go(idx + dir)} style={{ width: 44, height: 36, borderRadius: 999, border: `1px solid ${theme.border.default}`, background: "transparent", color: theme.text.primary, opacity: dis ? 0.3 : 1, fontSize: 22, fontWeight: 700, lineHeight: "20px", cursor: dis ? "default" : "pointer", fontFamily: "inherit", padding: 0 }}>{dir < 0 ? "‹" : "›"}</button>
     );
   };
+  if (!N) return <div style={{ fontSize: 14, fontWeight: 600, color: theme.text.secondary, padding: "8px 0" }}>No charging sessions</div>;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, maxWidth: deck && !DESK ? 560 : "none", height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {deck && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flex: "none" }}>
         {arrow(-1)}
-        <span style={{ fontSize: 14, fontWeight: 700, color: theme.text.secondary }}>{swipe ? `${idx + 1}/${N} · swipe` : `${idx + 1}/${N}`}</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: theme.text.secondary }}>{W2 ? `${idx + 1}–${Math.min(N, idx + VIS)} of ${N} · swipe` : swipe ? `${idx + 1}/${N} · swipe` : `${idx + 1}/${N}`}</span>
         {arrow(1)}
       </div>}
       <div ref={ref} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ overflow: "hidden", touchAction: DESK ? "pan-x" : "pan-y", userSelect: "none", WebkitUserSelect: "none", minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 }}>
       {w > 0 && (
       <div style={deck ? { display: "flex", gap: GAP, alignItems: DESK ? "stretch" : "flex-start", height: DESK ? "100%" : undefined, transform: `translate3d(${side - idx * (cardW + GAP) + dx}px,0,0)`, transition: anim ? ease : "none", willChange: "transform" } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 12, alignItems: "start" }}>
-      {CHARGES.map((ch, k) => {
+      {LIST.map((ch, k) => {
         const max = 8;
         const cov = Math.min(1, Math.max(0.05, ch.coverage ?? 1));
         const pts = ch.profile.map((v, i) => `${(i / Math.max(1, ch.profile.length - 1)) * 100 * cov},${30 - (v / max) * 28}`).join(" ");
@@ -1104,7 +1199,7 @@ function ChargeCards({ swipe = false }: { swipe?: boolean } = {}) {
         const hatch = `repeating-linear-gradient(135deg, rgba(130,140,150,0.4) 0 3px, transparent 3px 7px)`;
         const stats = ch.stats;
         return (
-          <div key={ch.label} aria-hidden={deck && k !== idx ? true : undefined} onClick={() => { if (deck && k !== idx && !movedC.current) go(k); }} style={{ ...(deck ? { flex: `0 0 ${cardW}px`, width: cardW, height: DESK ? "100%" : undefined, opacity: k === idx ? 1 : 0.5, transition: `opacity ${MS}ms`, cursor: k === idx ? "default" : "pointer" } : { order: N - 1 - k }), borderRadius: 16, padding: deck ? 14 : 12, background: "#27AE60" + "14", border: "2px solid #27AE60", display: "flex", flexDirection: "column", gap: 10, minWidth: 0, minHeight: 0, boxSizing: "border-box" }}>
+          <div key={ch.label} aria-hidden={deck && !shown(k) ? true : undefined} onClick={() => { if (deck && !shown(k) && !movedC.current) go(k); }} style={{ ...(deck ? { flex: `0 0 ${cardW}px`, width: cardW, height: DESK ? "100%" : undefined, opacity: shown(k) ? 1 : 0.5, transition: `opacity ${MS}ms`, cursor: shown(k) ? "default" : "pointer" } : { order: N - 1 - k }), borderRadius: 16, padding: deck ? 14 : 12, background: "#27AE60" + "14", border: "2px solid #27AE60", display: "flex", flexDirection: "column", gap: 10, minWidth: 0, minHeight: 0, boxSizing: "border-box" }}>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
               <span style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary }}>{`${ch.label} · ${ch.time}`}</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -1126,7 +1221,7 @@ function ChargeCards({ swipe = false }: { swipe?: boolean } = {}) {
                 </span>
               </div>
             </div>
-            <div style={{ flex: DESK ? "1 1 0" : undefined, minHeight: DESK ? 80 : undefined, display: "flex", flexDirection: "column", gap: DESK ? 8 : 8, minWidth: 0 }}>
+            <div style={{ flex: DESK ? "1 1 0" : undefined, minHeight: DESK ? 80 : undefined, display: "flex", flexDirection: DESK && wide ? "row" : "column", gap: DESK && wide ? 16 : 8, minWidth: 0 }}>
               <div style={{ flex: DESK ? 1 : undefined, minWidth: 0, minHeight: DESK ? 80 : undefined, display: "flex", gap: 8 }}>
               <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
               <svg width="100%" height={DESK ? "100%" : 44} viewBox="0 0 100 30" preserveAspectRatio="none" aria-label="Charging power profile" role="img" style={{ display: "block", flex: DESK ? 1 : undefined, minHeight: DESK ? 80 : 44 }}>
@@ -1141,7 +1236,7 @@ function ChargeCards({ swipe = false }: { swipe?: boolean } = {}) {
                 <span style={{ position: "absolute", right: 0 }}>{`${tEnd ?? ""}${cov < 1 ? " unplug" : ""}`}</span>
               </div>
               </div>
-              {DESK && k === idx && (
+              {DESK && shown(k) && (
                 <div style={{ width: 28, flex: "none", display: "flex", flexDirection: "column", minHeight: 0 }}>
                   <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: "flex-start", fontSize: 13, color: theme.text.tertiary, lineHeight: "13px" }}>
                     <span style={{ fontWeight: 600 }}>{`${max} kW`}</span>
@@ -1154,7 +1249,7 @@ function ChargeCards({ swipe = false }: { swipe?: boolean } = {}) {
               </div>
               {DESK && <SiteMap site={ch.site} />}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: DESK ? "6px 40px" : "6px 12px", width: DESK ? "min(100%, 480px)" : undefined, maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box" }}>
+            <div style={{ display: "grid", gridTemplateColumns: DESK && wide ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: DESK && !wide ? "6px 40px" : "6px 12px", width: DESK ? (wide ? "100%" : "min(100%, 480px)") : undefined, maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box" }}>
               {stats.map(([k, v]) => (
                 <div key={k} style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13, color: theme.text.tertiary }}>{k}</div>
@@ -1511,29 +1606,97 @@ function TripList() {
   );
 }
 
+function weekStats(w: Week): Stat[] {
+  const t = w.tyre;
+  const tv = t ? [t[1], t[2], t[3], t[4]] : [];
+  return [
+    { label: "Top speed", value: `${n1(w.topKmh)} km/h`, note: w.topAt ?? "" },
+    { label: "Harsh events", value: `${w.harshAcc} / ${w.harshBrk}`, note: `accel / brake in ${w.kmInt} km` },
+    { label: "Trips", value: `${w.drives}`, note: `${n1(w.driveH)} h · ${w.drives ? Math.round((w.kmInt / w.drives) * 10) / 10 : "–"} km avg` },
+    { label: "Regen share", value: `${n1(w.regenPct)}%`, note: `${n1(w.regenKwh)} kWh recovered` },
+    { label: "Real full range", value: w.rangeKm == null ? "–" : `${w.rangeKm} km`, note: "vs 520 km WLTP" },
+    { label: "Tyres", value: tv.length ? (Math.min(...tv) === Math.max(...tv) ? `${tv[0]!.toFixed(2)} bar` : `${Math.min(...tv).toFixed(2)}–${Math.max(...tv).toFixed(2)} bar`) : "–", note: t ? `cold ${Number(t[0].slice(8, 10))} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(t[0].slice(5, 7)) - 1]}` : "" },
+    { label: "Charging", value: `${w.charges}`, note: `${w.kwhBilled} kWh${w.sites.length ? " · " + w.sites.join(" · ") : ""}` },
+    { label: "Odometer", value: `${n1(w.odo)} km`, note: `end of ${w.label}` },
+  ];
+}
 function StatTiles() {
   const theme = useGrokTheme();
+  const w = LAST_WK;
+  const st = (l: string) => STATS.find((x) => x.label === l);
+  const tl = (l: string) => TILES.find((x) => x.label === l);
+  const kwhAll = Math.round(WEEKS.reduce((a, x) => a + x.kwhBilled, 0));
+  const ws = w ? weekStats(w) : [];
+  const wv = (l: string) => ws.find((x) => x.label === l)?.value ?? "–";
+  const pairs: { label: string; wk: string; all: string }[] = w ? [
+    { label: "Top speed", wk: wv("Top speed"), all: st("Top speed")?.value ?? "–" },
+    { label: "Harsh accel / brake", wk: wv("Harsh events"), all: st("Harsh events")?.value ?? "–" },
+    { label: "Trips", wk: wv("Trips"), all: st("Trips")?.value ?? "–" },
+    { label: "Regen share", wk: wv("Regen share"), all: tl("Regen share")?.value ?? "–" },
+    { label: "Real full range", wk: wv("Real full range"), all: tl("Real full range")?.value ?? "–" },
+    { label: "Charges", wk: `${w.charges} · ${Math.round(w.kwhBilled)} kWh`, all: `${DATA.CHARGES.length} · ${kwhAll} kWh` },
+  ] : [];
+  const covered = new Set(["Top speed", "Harsh events", "Trips", "Tyres"]);
+  const rest = STATS.filter((x) => !covered.has(x.label));
+  const head = { fontSize: 13, fontWeight: 600, color: theme.text.tertiary } as const;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${STATS.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
-      {STATS.map((s, i) => {
-        const color = s.flag ? "#F2994A" : ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
-        return (
-          <div key={s.label} style={{ borderRadius: 14, padding: DESK ? "8px 8px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{s.label}</span>
-            <span style={{ fontSize: DESK ? 18 : 20, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "22px" : "24px" }}>{s.value}</span>
-            <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "17px" }}>{s.note}</span>
-            {s.flag && <span style={{ alignSelf: "flex-start", marginTop: 4, fontSize: 13, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#F2994A", color: "#1F2933" }}>{s.flag}</span>}
-          </div>
-        );
-      })}
+    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 10, minWidth: 0 }}>
+      {pairs.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${pairs.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+          {pairs.map((p, i) => {
+            const color = ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
+            return (
+              <div key={p.label} style={{ borderRadius: 14, padding: DESK ? "8px 10px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 4, minWidth: 0, boxSizing: "border-box" }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{p.label}</span>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
+                  <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span style={{ fontSize: DESK ? 17 : 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{p.wk}</span>
+                    <span style={head}>{w!.label}</span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span style={{ fontSize: DESK ? 17 : 18, fontWeight: 700, color: theme.text.secondary, lineHeight: "22px" }}>{p.all}</span>
+                    <span style={head}>overall</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${rest.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+        {rest.map((s, i) => {
+          const color = s.flag ? "#F2994A" : ACCENTS[(i + pairs.length) % ACCENTS.length] ?? "#2F80ED";
+          return (
+            <div key={s.label} style={{ borderRadius: 14, padding: DESK ? "8px 8px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{s.label}</span>
+              <span style={{ fontSize: DESK ? 18 : 20, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "22px" : "24px" }}>{s.value}</span>
+              <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "17px" }}>{s.note}</span>
+              {s.flag && <span style={{ alignSelf: "flex-start", marginTop: 4, fontSize: 13, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#F2994A", color: "#1F2933" }}>{s.flag}</span>}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
+// compact card: Last week = the week's highlights; Overall = trends (best/worst week, speed band, charging, tyres, health)
+function NoteCard() {
+  const items = TRENDS.map((n, i) => ({ label: n.label, value: n.value, note: n.note, color: ACCENTS[i % ACCENTS.length] ?? "#2F80ED" }));
+  return items.length ? <MetricTiles items={items} cols={DESK ? 4 : undefined} /> : null;
+}
+function InsightsBlock() {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 10 : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: 0 }}>
+      <div style={{ flex: "none" }}><NoteCard /></div>
+      {<div style={{ flex: DESK ? 1 : undefined, minHeight: 0, overflowY: DESK ? "auto" : undefined, overflowX: "hidden" }}><InsightChips /></div>}
+    </div>
+  );
+}
 function InsightChips() {
   const theme = useGrokTheme();
   return (
-    <div style={{ display: "grid", gridTemplateColumns: DESK ? "repeat(6, minmax(0, 1fr))" : "repeat(auto-fill, minmax(min(100%, 260px), 1fr))", gap: DESK ? 6 : 8, height: DESK ? "100%" : undefined, minHeight: 0, alignContent: DESK ? "stretch" : undefined }}>
+    <div style={{ display: "grid", gridTemplateColumns: DESK ? "repeat(3, minmax(0, 1fr))" : "repeat(auto-fill, minmax(min(100%, 260px), 1fr))", gap: DESK ? 6 : 8, minHeight: 0, alignContent: "start" }}>
       {INSIGHTS.map((t, i) => {
         const color = ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
         return (
@@ -1556,17 +1719,21 @@ const TYRE_PLACARD = 2.6, TYRE_OK = 2.6, TYRE_RED = 2.5;
 // per trip >= 2 km: [accelerator p95 %, hardest braking p99 m/s², km, harsh events in the trip]
 const HARSH_COLORS = ["", "#F2994A", "#E0453A"];
 // per trip, same order as STYLE_TRIPS: [peak pedal % (1 Hz max while moving), start "MM-DD HH:MM" SGT]
-const STYLE_T: [number, number, number, number, number, string][] = STYLE_TRIPS.map((t, i) => [t[0], t[1], t[2], t[3], STYLE_PEAK[i]?.[0] ?? 0, STYLE_PEAK[i]?.[1] ?? "01-01 00:00"]);
+const styleT = (): [number, number, number, number, number, string][] => STYLE_TRIPS.map((t, i) => [t[0], t[1], t[2], t[3], STYLE_PEAK[i]?.[0] ?? 0, STYLE_PEAK[i]?.[1] ?? "01-01 00:00"]);
+const STYLE_T = styleT();
 const tripR = (km: number) => 3.5 + Math.min(1, Math.max(0, (km - 2) / 33)) * 3;
 
-function MetricTiles({ items, cols }: { items: { label: string; value: string; note?: string; color: string }[]; cols?: number }) {
+function MetricTiles({ items, cols }: { items: { label: string; value: string; note?: string; color: string; delta?: TileV["delta"] }[]; cols?: number }) {
   const theme = useGrokTheme();
   return (
     <div style={{ display: "grid", gridTemplateColumns: cols ? `repeat(${cols}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 150px), 1fr))", gap: DESK ? 8 : 10 }}>
       {items.map((t) => (
         <div key={t.label} style={{ borderRadius: 14, padding: DESK ? "6px 8px" : "10px 12px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", gap: 2, minWidth: 0, boxSizing: "border-box" }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>
-          <span style={{ fontSize: DESK ? 17 : 22, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "21px" : "26px" }}>{t.value}</span>
+          <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
+            <span style={{ fontSize: DESK ? 17 : 22, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "21px" : "26px" }}>{t.value}</span>
+            <Delta d={t.delta} />
+          </span>
           {t.note && <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px" }}>{t.note}</span>}
         </div>
       ))}
@@ -1725,6 +1892,24 @@ function TyrePanel() {
   );
 }
 
+// Driving style tiles: last full week's value + WoW vs the previous full week (partial weeks never a baseline); overall in the note
+// heavy accel (pt) lower = good · harsh / 100 km lower = good · cornering g lower = good (smoother) · braking share of time = neutral (grey)
+function styleTiles(desk: boolean): { label: string; value: string; note: string; color: string; delta?: TileV["delta"] }[] {
+  const w = LAST_WK, p = PREV_WK;
+  if (!w) return [
+    { label: desk ? "Heavy accel" : "Heavy accelerator", value: `${STYLE.heavyPct}%`, note: `p95 ${STYLE.pedalP95}%`, color: "#F2994A" },
+    { label: desk ? "Harsh" : "Harsh events", value: `${STYLE.harshPer100}`, note: `${STYLE.harshAcc} acc · ${STYLE.harshBrk} brk`, color: "#EB5757" },
+    { label: "Cornering", value: `${STYLE.latG} g`, note: `max ${STYLE.latGMax} g`, color: "#9B51E0" },
+    { label: "Braking", value: `${STYLE.brakePct}%`, note: `p99 ${STYLE.brakeP99} m/s²`, color: "#2F80ED" },
+  ];
+  const ws = w.style, ps = p?.style;
+  return [
+    { label: desk ? "Heavy accel" : "Heavy accelerator", value: n1(ws.heavyPct, "%"), delta: wow(ws.heavyPct, ps?.heavyPct, "lower", "pt"), note: `overall ${STYLE.heavyPct}%`, color: "#F2994A" },
+    { label: desk ? "Harsh /100 km" : "Harsh events /100 km", value: n1(w.harsh100), delta: wow(w.harsh100, p?.harsh100, "lower"), note: `${w.harshAcc} acc · ${w.harshBrk} brk · overall ${STYLE.harshPer100}`, color: "#EB5757" },
+    { label: "Cornering", value: n1(ws.latG, " g"), delta: wow(ws.latG, ps?.latG, "lower"), note: `max ${n1(ws.latGMax, " g")} · overall ${STYLE.latG} g`, color: "#9B51E0" },
+    { label: "Braking", value: n1(ws.brakePct, "%"), delta: wow(ws.brakePct, ps?.brakePct, "none", "pt"), note: `of moving time · overall ${STYLE.brakePct}%`, color: "#2F80ED" },
+  ];
+}
 function StylePanel() {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
@@ -1745,15 +1930,9 @@ function StylePanel() {
   const tripDay = (s: string) => `${DOW3[new Date(utc(`2026-${s.slice(0, 5)}`)).getUTCDay()] ?? ""} ${Number(s.slice(3, 5))} ${MON[Number(s.slice(0, 2)) - 1] ?? ""} ${s.slice(6)}`;
   const PEAK_MARK = 90;
   const tiles = DESK ? [
-        { label: "Heavy accel", value: `${STYLE.heavyPct}%`, note: `p95 ${STYLE.pedalP95}%`, color: "#F2994A" },
-        { label: "Harsh", value: `${STYLE.harshPer100}`, note: `${STYLE.harshAcc} acc · ${STYLE.harshBrk} brk`, color: "#EB5757" },
-        { label: "Cornering", value: `${STYLE.latG} g`, note: `max ${STYLE.latGMax} g`, color: "#9B51E0" },
-        { label: "Braking", value: `${STYLE.brakePct}%`, note: `p99 ${STYLE.brakeP99} m/s²`, color: "#2F80ED" },
+        ...styleTiles(true),
   ] : [
-        { label: "Heavy accelerator", value: `${STYLE.heavyPct}%`, note: `pedal > 50% · p95 ${STYLE.pedalP95}%`, color: "#F2994A" },
-        { label: "Harsh events", value: `${STYLE.harshPer100}`, note: `per 100 km · ${STYLE.harshAcc} accel / ${STYLE.harshBrk} brake`, color: "#EB5757" },
-        { label: "Cornering", value: `${STYLE.latG} g`, note: `p98, est. from steering · max ${STYLE.latGMax} g`, color: "#9B51E0" },
-        { label: "Braking", value: `${STYLE.brakePct}%`, note: `of moving time · p99 ${STYLE.brakeP99} m/s²`, color: "#2F80ED" },
+        ...styleTiles(false),
   ];
   const pillEl = (
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -1840,7 +2019,7 @@ function StylePanel() {
             {tiles.map((t) => (
               <div key={t.label} style={{ borderRadius: 12, padding: "8px 10px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, minWidth: 0, minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, lineHeight: "16px" }}>{t.label}</span>
-                <span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{t.value}</span>
+                <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}><span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{t.value}</span><Delta d={t.delta} /></span>
                 <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px" }}>{t.note}</span>
               </div>
             ))}
@@ -1862,6 +2041,106 @@ function StylePanel() {
   );
 }
 
+// ---- Efficiency & Cost: kWh/100 km on the move (line + dots, left axis) and estimated energy cost S$ (bars, right axis) ----
+// cost = km x kWh/100 km / 100 x S$ per pack kWh (S$0.58 at the wall / charging efficiency, taken from WEEKS sgd100 / kwh100All)
+const PACK_SGD = (() => { const f = WEEKS.filter((w) => !w.partial && w.sgd100 && w.kwh100All); const w = f[f.length - 1]; return w ? w.sgd100! / w.kwh100All! : 0.58 / 0.92; })();
+function EffChart() {
+  const theme = useGrokTheme();
+  const dark = isDarkTheme(theme);
+  const { ref, w, h } = useWidth();
+  const narrow = w < 560;
+  const [rng, setRng] = useState<Rng>("week");
+  const effC = dark ? "#4FD1DC" : "#007C89", costC = dark ? "#FFB066" : "#E07A00";
+  const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const [from, to] = rngDates(rng);
+  const days = DATA.DAILY.filter((d) => d.date >= from && d.date <= to);
+  const weekly = days.length > 45;
+  const rows: { label: string; eff: number | null; cost: number | null; km: number; partial: boolean }[] = weekly
+    ? WEEKS.filter((wk) => wk.to >= from && wk.from <= to).map((wk) => ({ label: wk.label.replace(/ [A-Z][a-z]{2}$/, ""), eff: wk.kwh100, cost: wk.km != null && wk.kwh100 != null ? (wk.km * wk.kwh100 / 100) * PACK_SGD : null, km: wk.km ?? 0, partial: wk.partial }))
+    : days.map((d) => {
+        const eff = DATA.EFF_DAY[d.date] ?? null, km = d.km ?? 0;
+        const dt = new Date(utc(d.date));
+        return { label: rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : `${dt.getUTCDate()}`, eff, cost: eff != null && km > 0 ? (km * eff / 100) * PACK_SGD : km > 0 ? null : 0, km, partial: false };
+      });
+  const H = DESK ? Math.max(120, h) : narrow ? 250 : 280;
+  const L = 40, R = 52, T = 22, B = 30;
+  const pw = Math.max(10, w - L - R), ph = H - T - B, base = T + ph;
+  // two bands so the line never sits on the bars: kWh/100 km line in the top ~52% on a tight data range, S$ bars in the bottom ~40%
+  const effs = rows.map((r) => r.eff).filter((v): v is number => v != null);
+  const eLo0 = effs.length ? Math.min(...effs) : 0, eHi0 = effs.length ? Math.max(...effs) : 1;
+  const ePad = Math.max(0.4, (eHi0 - eLo0) * 0.12);
+  const eStep = eHi0 - eLo0 + 2 * ePad > 6 ? 2 : eHi0 - eLo0 + 2 * ePad > 2.5 ? 1 : 0.5;
+  const aMin = Math.floor((eLo0 - ePad) / eStep) * eStep, aMax = Math.ceil((eHi0 + ePad) / eStep) * eStep;
+  const bMax = niceCeil(Math.max(0.5, ...rows.map((r) => r.cost ?? 0)) * 1.05);
+  const bw = pw / Math.max(1, rows.length);
+  const barW = Math.max(4, Math.min(bw * 0.55, 48));
+  const cx = (i: number) => L + (i + 0.5) * bw;
+  const lineH = ph * 0.52, barH = ph * 0.4;
+  const ya = (v: number) => T + lineH - ((v - aMin) / Math.max(0.1, aMax - aMin)) * lineH, yb = (v: number) => base - (v / bMax) * barH;
+  const kmSum = rows.reduce((a, r) => a + (r.eff != null && !r.partial ? r.km : 0), 0);
+  const avg = kmSum > 0 ? Math.round((rows.reduce((a, r) => a + (r.eff != null && !r.partial ? r.km * r.eff : 0), 0) / kmSum) * 10) / 10 : null;
+  const costSum = rows.reduce((a, r) => a + (r.cost ?? 0), 0);
+  const pts = rows.map((r, i) => (r.eff == null ? null : { x: cx(i), y: ya(r.eff), v: r.eff, partial: r.partial })).filter((q): q is { x: number; y: number; v: number; partial: boolean } => q !== null);
+  const showEffLab = bw >= 34, showCostLab = bw >= 46;
+  const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
+  const fmtAx = (v: number) => (Math.round(v * 10) / 10).toString();
+  const legend = [
+    { kind: "line" as const, color: effC, label: "kWh/100 km" },
+    { kind: "bar" as const, color: costC, label: `S$ (est.) · S$${costSum.toFixed(2)}` },
+    ...(avg != null ? [{ kind: "dash" as const, color: theme.text.tertiary, label: `avg ${avg}` }] : []),
+    ...(rows.some((r) => r.partial) ? [{ kind: "bar" as const, color: costC + "59", label: "partial week" }] : []),
+  ];
+  const pills = <Pills<Rng> options={RNG_OPTS} value={rng} onChange={(v: Rng) => setRng(v)} />;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
+      {DESK ? (
+        <HeadRow title="Efficiency & Cost">
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>{pills}<ChartLegend items={legend} /></div>
+        </HeadRow>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}<ChartLegend items={legend} /></div>
+      )}
+      <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
+        {w > 0 && (!DESK || h > 0) && (
+          <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Efficiency and estimated cost">
+            {[0, 0.5, 1].map((f) => {
+              const v = aMin + (aMax - aMin) * f, yy = ya(v);
+              return (
+                <g key={`a${f}`}>
+                  <line x1={L} x2={w - R} y1={yy} y2={yy} stroke={theme.border.subtle} />
+                  <text x={L - 8} y={yy + 5} textAnchor="end" fontSize={FS} fill={effC}>{fmtAx(v)}</text>
+                </g>
+              );
+            })}
+            {[0, 0.5, 1].map((f) => (
+              <g key={`b${f}`}>
+                <line x1={L} x2={w - R} y1={base - f * barH} y2={base - f * barH} stroke={theme.border.subtle} strokeDasharray={f ? "2 4" : undefined} />
+                <text x={w - R + 8} y={base - f * barH + 5} textAnchor="start" fontSize={FS} fill={costC}>{`S$${fmtAx(bMax * f)}`}</text>
+              </g>
+            ))}
+            {rows.map((r, i) => (
+              <g key={`${r.label}-${i}`} opacity={r.partial ? 0.35 : 1}>
+                {r.cost != null && r.cost > 0 && <rect x={cx(i) - barW / 2} y={yb(r.cost)} width={barW} height={base - yb(r.cost)} rx={3} fill={costC} />}
+                {showCostLab && r.cost != null && r.cost > 0 && <text x={cx(i)} y={yb(r.cost) - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={costC}>{`S$${r.cost.toFixed(2)}`}</text>}
+                {(rows.length - 1 - i) % every === 0 && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+              </g>
+            ))}
+            {avg != null && <line x1={L} x2={w - R} y1={ya(avg)} y2={ya(avg)} stroke={theme.text.tertiary} strokeWidth={1.5} strokeDasharray="5 4" />}
+            {pts.length > 1 && <polyline points={pts.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" stroke={effC} strokeWidth={2.5} strokeLinejoin="round" />}
+            {pts.map((q, i) => (
+              <g key={`p${i}`}>
+                <circle cx={q.x} cy={q.y} r={4.5} fill={q.partial ? theme.bg.base : effC} stroke={q.partial ? effC : theme.bg.base} strokeWidth={2} />
+                {showEffLab && <text x={q.x} y={q.y - 10} textAnchor="middle" fontSize={13} fontWeight={700} fill={effC}>{q.v}</text>}
+              </g>
+            ))}
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---- scope switch: Last week (default) / Overall; everything below follows it ----
 const BOXPAD = 14;
 function DeskWin({ stamp, children }: { stamp?: boolean; children?: ReactNode }) {
   const theme = useGrokTheme();
@@ -1876,35 +2155,38 @@ export default function Dashboard() {
   const theme = useGrokTheme();
   const vw = useViewportW();
   DESK = vw >= 1024;
+  // one page; desktop = five 1920x950 screens (see docs/DESIGN.md), phone = the same order stacked
   const S = {
-    combo: <Section heading="Distance, energy and cost"><ComboPanel /></Section>,
-    heat: <Section heading="Driving Heatmap"><DriveHeatmap /></Section>,
-    soc: <Section heading="Battery charge over time"><SocChart /></Section>,
-    charges: <Section heading="Charging sessions"><ChargeCards /></Section>,
-    soh: <Section heading="Battery health vs warranty"><SohPanel /></Section>,
-    cal: <Section heading="Daily distance"><DistanceCalendar /></Section>,
-    rest: <Section heading="Resting with aircon"><RestPanel /></Section>,
-    tyre: <Section heading="Tyre pressure"><TyrePanel /></Section>,
-    style: <Section heading="Driving style"><StylePanel /></Section>,
-    speed: <Section heading="Efficiency by speed"><SpeedBands /></Section>,
-    trips: <Section heading="Trips"><TripList /></Section>,
-    stats: <Section heading="Driving and car stats"><StatTiles /></Section>,
-    insights: <Section heading="Insights"><InsightChips /></Section>,
+    combo: <Section key="combo" heading="Distance & Energy"><ComboPanel /></Section>,
+    eff: <Section key="eff" heading="Efficiency & Cost"><EffChart /></Section>,
+    soh: <Section key="soh" heading="Battery health vs warranty"><SohPanel /></Section>,
+    soc: <Section key="soc" heading="Battery charge over time"><SocChart /></Section>,
+    heat: <Section key="heat" heading="Driving Heatmap"><DriveHeatmap /></Section>,
+    trips: <Section key="trips" heading="Trips"><TripList /></Section>,
+    rest: <Section key="rest" heading="Resting with aircon"><RestPanel /></Section>,
+    tyre: <Section key="tyre" heading="Tyre pressure"><TyrePanel /></Section>,
+    charges: <Section key="charges" heading="Charging sessions"><ChargeCards /></Section>,
+    style: <Section key="style" heading="Driving style"><StylePanel /></Section>,
+    cal: <Section key="cal" heading="Daily distance"><DistanceCalendar /></Section>,
+    speed: <Section key="speed" heading="Efficiency by speed"><SpeedBands /></Section>,
+    stats: <Section key="stats" heading="Driving and car stats"><StatTiles /></Section>,
+    insights: <Section key="insights" heading="Insights"><InsightsBlock /></Section>,
   };
   if (!DESK) {
     return (
       <Page title="Rocky · L03 Dashboard" width="wide">
         <Tiles />
         {S.combo}
-        {S.heat}
-        {S.soc}
-        {S.charges}
+        {S.eff}
         {S.soh}
+        {S.soc}
+        {S.heat}
         {S.cal}
-        {S.rest}
-        {S.tyre}
-        {S.style}
         {S.speed}
+        {S.tyre}
+        {S.charges}
+        {S.style}
+        {S.rest}
         {S.trips}
         {S.stats}
         {S.insights}
@@ -1914,19 +2196,22 @@ export default function Dashboard() {
   const cell = { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden" } as const;
   const framed = { ...cell, border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: `${BOXPAD}px ${BOXPAD + 4}px`, boxSizing: "border-box" as const };
   const fill = (heading: string, body: ReactNode) => <Section heading={heading} fill>{body}</Section>;
+  const grid2 = { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: "repeat(2, minmax(0, 1fr))", gap: 16 } as const;
+  const cols = (c: string) => ({ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: c, gap: 16 }) as const;
   return (
     <Page title="Rocky · L03 Dashboard" width="full">
       <div className="rkd" style={{ width: "100%", minWidth: 0 }}>
         <DeskWin stamp>
           <Tiles />
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: "repeat(2, minmax(0, 1fr))", gap: 16, marginTop: 12 }}>
+          <div style={{ ...grid2, marginTop: 12 }}>
             <div style={framed}><Section fill><ComboPanel /></Section></div>
-            <div style={framed}><Section fill><SocChart /></Section></div>
+            <div style={framed}><Section fill><EffChart /></Section></div>
             <div style={framed}><Section fill><SohPanel /></Section></div>
-            <div style={framed}><Section fill><StylePanel /></Section></div>
+            <div style={framed}><Section fill><SocChart /></Section></div>
           </div>
         </DeskWin>
         <DeskWin>
+          {/* screen 2 = as live on main (3d449e4) */}
           <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap: 16 }}>
             <div style={framed}><Section fill><DriveHeatmap /></Section></div>
             <div style={{ minWidth: 0, minHeight: 0, display: "grid", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
@@ -1936,12 +2221,14 @@ export default function Dashboard() {
           </div>
         </DeskWin>
         <DeskWin>
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
-            <div style={framed}>{fill("Charging sessions", <ChargeCards swipe />)}</div>
-            <div style={framed}>{fill("Tyre pressure", <TyrePanel />)}</div>
+          <div style={{ ...cols("minmax(0, 2fr) minmax(0, 3fr)"), gridTemplateRows: "minmax(0, 4fr) minmax(0, 3fr)", gridTemplateAreas: '"t c" "t s"' }}>
+            <div style={{ ...framed, gridArea: "t" }}>{fill("Tyre pressure", <TyrePanel />)}</div>
+            <div style={{ ...framed, gridArea: "c" }}>{fill("Charging sessions", <ChargeCards swipe wide />)}</div>
+            <div style={{ ...framed, gridArea: "s" }}><Section fill><StylePanel /></Section></div>
           </div>
         </DeskWin>
         <DeskWin>
+          {/* screen 4 = as live on main (3d449e4) */}
           <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
             <div style={framed}>{fill("Resting with aircon", <RestPanel />)}</div>
             <div style={framed}><Section fill><TripList /></Section></div>
@@ -1949,8 +2236,8 @@ export default function Dashboard() {
         </DeskWin>
         <DeskWin>
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ ...framed, height: "auto", flex: "none" }}><Section heading="Other Highlights"><StatTiles /></Section></div>
-            <div style={framed}>{fill("Insights", <InsightChips />)}</div>
+            <div style={{ ...framed, height: "auto", flex: "none" }}><Section heading="Driving and car stats"><StatTiles /></Section></div>
+            <div style={framed}>{fill("Insights", <InsightsBlock />)}</div>
           </div>
         </DeskWin>
       </div>

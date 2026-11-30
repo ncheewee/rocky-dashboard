@@ -3,6 +3,13 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-11-30
+- [mechanic] Screen 3: two charging cards side by side (latest first); driving style tiles show last week + WoW
+- [mechanic] Efficiency & Cost: tight kWh/100 km axis (line band above the S$ bars); screen-3 charging card ~55% width
+- [mechanic] Desktop screens 2 and 4 = the live layout before PR #14 (heatmap | calendar / speed; rests | trips); repeats removed, last-week trips/rests/charges cards dropped
+- [mechanic] Desktop screens 2 and 4 restored to the earlier single-page layout (owner: change only 1, 3, 5)
+- [mechanic] Desktop screens per review: Distance & Energy (D/W/M), new Efficiency & Cost (line + bars, LW/LM/Max), battery health (3 mo / 10 y, Y max 108%), battery charge (LW/LM/Max); tyres 40% | charging / driving style; weekly-only and week-only duplicate charts removed
+- [mechanic] Single page instead of chips: last-week sections first (WoW deltas + weekly sparklines in tiles), then weekly trends, stats last week vs overall, insights
+- [mechanic] Scope chips Last week / Overall replace the per-panel range pills; WoW deltas, weekly sparklines, per-week charts, partial 11–15 Nov week, insights card; WEEKS/TRENDS in dashboard.json
 - [mechanic] data: refresh through 2026-11-29 (XPENG export 23–29 Nov: km, drives, SOC, tyres, SOH)
 - [mechanic] data: refresh through 2026-11-29 (no new XPENG export: portal needs sign-in; receipts unchanged)
 

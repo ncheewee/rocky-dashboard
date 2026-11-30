@@ -38,11 +38,17 @@ Driving style · Efficiency by speed · Trips · Driving and car stats · Insigh
 
 - **Battery charge over time:** Y 0–108%. Legend Charging / Driving / Parked (awake) / Asleep (no data, faint dotted).
   Weekends tinted purple (`#6C3FA0` light ink / `#C9A7F5` dark). Desktop: 2-column legend on the heading row, not over the plot.
-- **Battery health:** measured capacity ÷ rated 71.2 kWh = 100%. Uncertainty ribbon from whole-% SOC (±1 pt).
-  Warranty: 70% at 8 yr / 160,000 km, 62% at 10 yr / 200,000 km (extended); red zone below 62%. Views: 10 years / First 3 months.
-  Desktop: First 3 months chip left of 10 years and selected by default; no in-panel legend. The current-health chip stays fully inside the plot. Hover a reading for date, kWh, % of new and the ±1 pt band.
-- **Distance, energy and cost:** Daily / Weekly / Monthly pills top-right of the heading, above the km / kWh / S$ legend (desktop); km + kWh bars (dashed = pending estimate); S$ smooth
-  monotone curve with per-point labels (daily labels horizontal above the dot). No desktop hover chip. Pan/pinch/zoom gestures; never scrolls the page sideways.
+- **One page, no page-wide selector** (panel-local chips only). Tiles: last week's value + WoW delta (green better / red worse for kWh/100 km, S$/100 km, harsh per 100 km; grey for km, drives, drive time, spend, health in pts) + weekly sparkline (partial weeks hollow).
+  Desktop screens (1920x950): 1 tiles + [Distance & Energy (Daily/Weekly/Monthly) | Efficiency & Cost (Last week/Last month/Max)] / [Battery health (Last 3 months/10 years) | Battery charge over time (Last week/Last month/Max)];
+  2 heatmap | [daily distance / efficiency by speed] and 4 aircon rests | trips (Latest/Longest chips) are kept exactly as live on main before PR #14;
+  3 tyres (40%, full height) | [charging sessions (two cards side by side filling the panel, latest first, swipe/arrows for older; stats in 4 columns) / driving style]; 5 stats (last week vs overall) + insights. Each panel appears once.
+  Phone: the same order stacked.
+  Partial weeks (<7 days of data) are faded/hollow and never a WoW baseline or best/worst.
+- **Driving style tiles:** last full week + WoW vs the previous full week (heavy accel pt, lower good; harsh /100 km, lower good; cornering g, lower good; braking share, grey), overall in the note.
+- **Efficiency & Cost:** kWh/100 km on the move as line + dots in the top ~52% on a tight data range (min/max ± max(0.4, 12% of span), snapped to 0.5/1/2 steps) with a dashed km-weighted average; estimated energy cost S$ as bars in the bottom ~40% (own right axis) = km x kWh/100 km x S$ per pack kWh (S$0.58 / charging efficiency). Ranges longer than 45 days switch to weekly points.
+- **Battery health:** measured capacity ÷ rated 71.2 kWh = 100%. Uncertainty band ±1.5 pt.
+  Warranty: 70% at 8 yr / 160,000 km, 62% at 10 yr / 200,000 km (extended); red zone below 62%. Y max 108%. Chips: Last 3 months (trailing ~100 days, at least the first 3 months after delivery) / 10 years. The current-health chip stays fully inside the plot. Hover a reading for date, kWh, % of new and the ±1 pt band.
+- **Distance & Energy:** Daily / Weekly (Mon–Sun, partial faded) / Monthly chips top-right; km / kWh legend (no cost: cost lives in Efficiency & Cost); km + kWh bars (dashed = pending estimate). No desktop hover chip. Pan/pinch/zoom gestures; never scrolls the page sideways.
 - **Driving Heatmap:** one Mon–Sun week, swipe or ‹ ›; drives as blocks at exact times; Efficiency / Distance / Minutes. Desktop hover on a block shows time, km, minutes and kWh/100 km; no selected-drive line under the week label; blocks have no in-chip numbers. Phone keeps the line and the in-block numbers.
 - **Tyres (cold, bar):** green ≥ 2.6 · amber 2.5–2.59 · red < 2.5. Desktop: colour legend centred under the car, no placard line; sparkline of cold-bar history outside each corner’s numbers, with a date x-axis. Phone still shows placard 2.6 cold. Keep `src/assets/car-topdown-3x.png`.
 - **Charging sessions:** power profile 0–8 kW. Site chip (receipt development name) on the heading row. Desktop: kW ticks on the right of the profile; approximate neighbourhood map (no pin) **below** the curve, full width, crop to fill; town and major-road labels, not street-level detail. Phone: site name under the date, no map.

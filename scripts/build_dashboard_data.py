@@ -214,7 +214,7 @@ if xp_path.exists():
              "final_soc_pending": True}
             for ch in xp["charges"] if ch["start"][:10] >= start and ch.get("ongoing_at_export_end")
             for rs in sessions if rs.get("end") and not rs.get("pending") and abs((t(rs["start"]) - t(ch["start"])).total_seconds()) < 1800],
-        "speed_bins": xp["speed_bins"], "tod_heatmap": xp["tod_heatmap"],
+        "speed_bins": xp["speed_bins"], "weeks": xp.get("weeks", []), "daily": xp.get("daily", []), "trips": xp.get("trips", []), "tod_heatmap": xp["tod_heatmap"],
         # added 22 Nov: resting with aircon, tyre trend, driving style (+ 2-cluster check), weekday vs weekend
         "rests": xp.get("rests", []), "rest_summary": xp.get("rest_summary"),
         "tyres_daily_bar": [r for r in xp.get("tyres_daily_bar", []) if r["date"] >= start],
