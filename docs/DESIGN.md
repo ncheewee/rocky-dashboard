@@ -41,10 +41,10 @@ Driving style · Efficiency by speed · Trips · Driving and car stats · Insigh
 - **One page, no page-wide selector** (panel-local chips only). Tiles: last week's value + WoW delta (green better / red worse for kWh/100 km, S$/100 km, harsh per 100 km; grey for km, drives, drive time, spend, health in pts) + weekly sparkline (partial weeks hollow).
   Desktop screens (1920x950): 1 tiles + [Distance & Energy (Daily/Weekly/Monthly) | Efficiency & Cost (Last week/Last month/Max)] / [Battery health (Last 3 months/10 years) | Battery charge over time (Last week/Last month/Max)];
   2 heatmap | [daily distance / efficiency by speed] and 4 aircon rests | trips (Latest/Longest chips) are kept exactly as live on main before PR #14;
-  3 tyres (40%, full height) | [charging sessions (all, swipe) / driving style]; 5 stats (last week vs overall) + insights. Each panel appears once.
+  3 tyres (40%, full height) | [charging sessions (all, swipe; card ~55% of the usual swipe width, stats in 4 columns) / driving style]; 5 stats (last week vs overall) + insights. Each panel appears once.
   Phone: the same order stacked.
   Partial weeks (<7 days of data) are faded/hollow and never a WoW baseline or best/worst.
-- **Efficiency & Cost:** kWh/100 km on the move as line + dots (left axis) with a dashed km-weighted average; estimated energy cost S$ as bars (right axis) = km x kWh/100 km x S$ per pack kWh (S$0.58 / charging efficiency). Ranges longer than 45 days switch to weekly points.
+- **Efficiency & Cost:** kWh/100 km on the move as line + dots in the top ~52% on a tight data range (min/max ± max(0.4, 12% of span), snapped to 0.5/1/2 steps) with a dashed km-weighted average; estimated energy cost S$ as bars in the bottom ~40% (own right axis) = km x kWh/100 km x S$ per pack kWh (S$0.58 / charging efficiency). Ranges longer than 45 days switch to weekly points.
 - **Battery health:** measured capacity ÷ rated 71.2 kWh = 100%. Uncertainty band ±1.5 pt.
   Warranty: 70% at 8 yr / 160,000 km, 62% at 10 yr / 200,000 km (extended); red zone below 62%. Y max 108%. Chips: Last 3 months (trailing ~100 days, at least the first 3 months after delivery) / 10 years. The current-health chip stays fully inside the plot. Hover a reading for date, kWh, % of new and the ±1 pt band.
 - **Distance & Energy:** Daily / Weekly (Mon–Sun, partial faded) / Monthly chips top-right; km / kWh legend (no cost: cost lives in Efficiency & Cost); km + kWh bars (dashed = pending estimate). No desktop hover chip. Pan/pinch/zoom gestures; never scrolls the page sideways.

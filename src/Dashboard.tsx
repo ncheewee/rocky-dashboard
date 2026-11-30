@@ -1128,7 +1128,8 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
   const GAP = 8, MS = 250;
   // deck = phone layout, or desktop window 3: card ~82% wide so neighbours peek in as a swipe hint
   const deck = swipe || !DESK;
-  const cardW = Math.max(1, Math.round(w * 0.82)), side = (w - cardW) / 2;
+  // wide (desktop screen 3): ~55% of the old card width so neighbours peek in
+  const cardW = Math.max(1, Math.round(w * 0.82 * (DESK && wide ? 0.55 : 1))), side = (w - cardW) / 2;
   const movedC = useRef(false);
   const ease = `transform ${MS}ms cubic-bezier(0.22, 0.8, 0.3, 1)`;
   const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
@@ -1243,7 +1244,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
               </div>
               {DESK && <SiteMap site={ch.site} />}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: DESK ? "6px 40px" : "6px 12px", width: DESK ? "min(100%, 480px)" : undefined, maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box" }}>
+            <div style={{ display: "grid", gridTemplateColumns: DESK && wide ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: DESK && !wide ? "6px 40px" : "6px 12px", width: DESK ? (wide ? "100%" : "min(100%, 480px)") : undefined, maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box" }}>
               {stats.map(([k, v]) => (
                 <div key={k} style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13, color: theme.text.tertiary }}>{k}</div>
@@ -2044,12 +2045,18 @@ function EffChart() {
   const H = DESK ? Math.max(120, h) : narrow ? 250 : 280;
   const L = 40, R = 52, T = 22, B = 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B, base = T + ph;
-  const aMax = niceCeil(Math.max(1, ...rows.map((r) => r.eff ?? 0)) * 1.18);
-  const bMax = niceCeil(Math.max(0.5, ...rows.map((r) => r.cost ?? 0)) * 1.9);   // bars keep to the lower ~half, under the line
+  // two bands so the line never sits on the bars: kWh/100 km line in the top ~52% on a tight data range, S$ bars in the bottom ~40%
+  const effs = rows.map((r) => r.eff).filter((v): v is number => v != null);
+  const eLo0 = effs.length ? Math.min(...effs) : 0, eHi0 = effs.length ? Math.max(...effs) : 1;
+  const ePad = Math.max(0.4, (eHi0 - eLo0) * 0.12);
+  const eStep = eHi0 - eLo0 + 2 * ePad > 6 ? 2 : eHi0 - eLo0 + 2 * ePad > 2.5 ? 1 : 0.5;
+  const aMin = Math.floor((eLo0 - ePad) / eStep) * eStep, aMax = Math.ceil((eHi0 + ePad) / eStep) * eStep;
+  const bMax = niceCeil(Math.max(0.5, ...rows.map((r) => r.cost ?? 0)) * 1.05);
   const bw = pw / Math.max(1, rows.length);
   const barW = Math.max(4, Math.min(bw * 0.55, 48));
   const cx = (i: number) => L + (i + 0.5) * bw;
-  const ya = (v: number) => base - (v / aMax) * ph, yb = (v: number) => base - (v / bMax) * ph;
+  const lineH = ph * 0.52, barH = ph * 0.4;
+  const ya = (v: number) => T + lineH - ((v - aMin) / Math.max(0.1, aMax - aMin)) * lineH, yb = (v: number) => base - (v / bMax) * barH;
   const kmSum = rows.reduce((a, r) => a + (r.eff != null && !r.partial ? r.km : 0), 0);
   const avg = kmSum > 0 ? Math.round((rows.reduce((a, r) => a + (r.eff != null && !r.partial ? r.km * r.eff : 0), 0) / kmSum) * 10) / 10 : null;
   const costSum = rows.reduce((a, r) => a + (r.cost ?? 0), 0);
@@ -2076,11 +2083,19 @@ function EffChart() {
       <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Efficiency and estimated cost">
+            {[0, 0.5, 1].map((f) => {
+              const v = aMin + (aMax - aMin) * f, yy = ya(v);
+              return (
+                <g key={`a${f}`}>
+                  <line x1={L} x2={w - R} y1={yy} y2={yy} stroke={theme.border.subtle} />
+                  <text x={L - 8} y={yy + 5} textAnchor="end" fontSize={FS} fill={effC}>{fmtAx(v)}</text>
+                </g>
+              );
+            })}
             {[0, 0.5, 1].map((f) => (
-              <g key={f}>
-                <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
-                <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={effC}>{fmtAx(aMax * f)}</text>
-                <text x={w - R + 8} y={base - f * ph + 5} textAnchor="start" fontSize={FS} fill={costC}>{`S$${fmtAx(bMax * f)}`}</text>
+              <g key={`b${f}`}>
+                <line x1={L} x2={w - R} y1={base - f * barH} y2={base - f * barH} stroke={theme.border.subtle} strokeDasharray={f ? "2 4" : undefined} />
+                <text x={w - R + 8} y={base - f * barH + 5} textAnchor="start" fontSize={FS} fill={costC}>{`S$${fmtAx(bMax * f)}`}</text>
               </g>
             ))}
             {rows.map((r, i) => (

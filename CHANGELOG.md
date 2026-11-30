@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-11-30
+- [mechanic] Efficiency & Cost: tight kWh/100 km axis (line band above the S$ bars); screen-3 charging card ~55% width
 - [mechanic] Desktop screens 2 and 4 = the live layout before PR #14 (heatmap | calendar / speed; rests | trips); repeats removed, last-week trips/rests/charges cards dropped
 - [mechanic] Desktop screens 2 and 4 restored to the earlier single-page layout (owner: change only 1, 3, 5)
 - [mechanic] Desktop screens per review: Distance & Energy (D/W/M), new Efficiency & Cost (line + bars, LW/LM/Max), battery health (3 mo / 10 y, Y max 108%), battery charge (LW/LM/Max); tyres 40% | charging / driving style; weekly-only and week-only duplicate charts removed
