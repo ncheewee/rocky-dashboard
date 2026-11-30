@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-11-30
+- [mechanic] data: refresh through 2026-11-29 (XPENG export 23–29 Nov: km, drives, SOC, tyres, SOH)
 - [mechanic] data: refresh through 2026-11-29 (no new XPENG export: portal needs sign-in; receipts unchanged)
 
 ## 2026-11-27
