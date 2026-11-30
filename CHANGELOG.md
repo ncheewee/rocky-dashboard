@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-11-30
+- [mechanic] Desktop screens per review: Distance & Energy (D/W/M), new Efficiency & Cost (line + bars, LW/LM/Max), battery health (3 mo / 10 y, Y max 108%), battery charge (LW/LM/Max); tyres 40% | charging / driving style; weekly-only and week-only duplicate charts removed
 - [mechanic] Single page instead of chips: last-week sections first (WoW deltas + weekly sparklines in tiles), then weekly trends, stats last week vs overall, insights
 - [mechanic] Scope chips Last week / Overall replace the per-panel range pills; WoW deltas, weekly sparklines, per-week charts, partial 11–15 Nov week, insights card; WEEKS/TRENDS in dashboard.json
 - [mechanic] data: refresh through 2026-11-29 (XPENG export 23–29 Nov: km, drives, SOC, tyres, SOH)

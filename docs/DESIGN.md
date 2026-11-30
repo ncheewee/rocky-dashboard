@@ -38,20 +38,18 @@ Driving style · Efficiency by speed · Trips · Driving and car stats · Insigh
 
 - **Battery charge over time:** Y 0–108%. Legend Charging / Driving / Parked (awake) / Asleep (no data, faint dotted).
   Weekends tinted purple (`#6C3FA0` light ink / `#C9A7F5` dark). Desktop: 2-column legend on the heading row, not over the plot.
-- **One page, no view selector.** Order: last-week sections first, then trends since delivery, then insights.
-  Tiles: last week's value + WoW delta (green better / red worse for kWh/100 km, S$/100 km, harsh per 100 km; grey for km, drives, drive time, spend, health in pts) + weekly sparkline (partial weeks hollow).
-  Last week (heading suffix "· 23–29 Nov"): daily distance/energy/cost, daily efficiency vs the week average, battery charge, heatmap (opens on last week, swipe for others), trips, aircon rests, charges.
-  Trends ("· weekly"): weekly km/kWh/S$, weekly efficiency + S$/100 km, battery health, daily-distance calendar, speed bands, driving style, tyres; stats show last week vs overall side by side; insights = TRENDS card + insight chips.
+- **One page, no page-wide selector** (panel-local chips only). Tiles: last week's value + WoW delta (green better / red worse for kWh/100 km, S$/100 km, harsh per 100 km; grey for km, drives, drive time, spend, health in pts) + weekly sparkline (partial weeks hollow).
+  Desktop screens (1920x950): 1 tiles + [Distance & Energy (Daily/Weekly/Monthly) | Efficiency & Cost (Last week/Last month/Max)] / [Battery health (Last 3 months/10 years) | Battery charge over time (Last week/Last month/Max)];
+  2 heatmap (opens on last week) | trips · last week | aircon rests · last week; 3 tyres (40%, full height) | [charging sessions (all, swipe) / driving style];
+  4 daily-distance calendar | efficiency by speed; 5 stats (last week vs overall) + insights. Phone: the same order stacked.
   Partial weeks (<7 days of data) are faded/hollow and never a WoW baseline or best/worst.
-  Desktop windows: 1 tiles + [week combo | week efficiency] / [week battery charge]; 2 heatmap | trips | rests | charges; 3 [weekly combo | weekly efficiency] / [health | calendar]; 4 [style / speed | tyres]; 5 stats + insights.
+- **Efficiency & Cost:** kWh/100 km on the move as line + dots (left axis) with a dashed km-weighted average; estimated energy cost S$ as bars (right axis) = km x kWh/100 km x S$ per pack kWh (S$0.58 / charging efficiency). Ranges longer than 45 days switch to weekly points.
 - **Battery health:** measured capacity ÷ rated 71.2 kWh = 100%. Uncertainty band ±1.5 pt.
-  Warranty: 70% at 8 yr / 160,000 km, 62% at 10 yr / 200,000 km (extended); red zone below 62%. 10-year view. The current-health chip stays fully inside the plot. Hover a reading for date, kWh, % of new and the ±1 pt band.
-- **Distance, energy and cost:** last-week days and, separately, weeks (partial week faded); km / kWh / S$ legend top-right (desktop); km + kWh bars (dashed = pending estimate); S$ smooth
-  monotone curve with per-point labels (daily labels horizontal above the dot). No desktop hover chip. Pan/pinch/zoom gestures; never scrolls the page sideways.
+  Warranty: 70% at 8 yr / 160,000 km, 62% at 10 yr / 200,000 km (extended); red zone below 62%. Y max 108%. Chips: Last 3 months (trailing ~100 days, at least the first 3 months after delivery) / 10 years. The current-health chip stays fully inside the plot. Hover a reading for date, kWh, % of new and the ±1 pt band.
+- **Distance & Energy:** Daily / Weekly (Mon–Sun, partial faded) / Monthly chips top-right; km / kWh legend (no cost: cost lives in Efficiency & Cost); km + kWh bars (dashed = pending estimate). No desktop hover chip. Pan/pinch/zoom gestures; never scrolls the page sideways.
 - **Driving Heatmap:** one Mon–Sun week, swipe or ‹ ›; drives as blocks at exact times; Efficiency / Distance / Minutes. Desktop hover on a block shows time, km, minutes and kWh/100 km; no selected-drive line under the week label; blocks have no in-chip numbers. Phone keeps the line and the in-block numbers.
 - **Tyres (cold, bar):** green ≥ 2.6 · amber 2.5–2.59 · red < 2.5. Desktop: colour legend centred under the car, no placard line; sparkline of cold-bar history outside each corner’s numbers, with a date x-axis. Phone still shows placard 2.6 cold. Keep `src/assets/car-topdown-3x.png`.
 - **Charging sessions:** power profile 0–8 kW. Site chip (receipt development name) on the heading row. Desktop: kW ticks on the right of the profile; approximate neighbourhood map (no pin) **below** the curve, full width, crop to fill; town and major-road labels, not street-level detail. Phone: site name under the date, no map.
-- **Efficiency per 100 km:** last week = kWh/100 km per day with a dashed week average; weekly = kWh/100 km bars + S$/100 km (est.) line.
 - **Trips chips:** coloured efficiency number; desktop writes kWh/100 km after each number. Phone still has the “Coloured chip” footnote.
 - **Efficiency colours (kWh/100 km):** green better than average, amber around average, red higher; grey < 1 km.
 
