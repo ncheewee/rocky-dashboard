@@ -2,6 +2,9 @@
 
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
+## 2026-11-30
+- [mechanic] data: refresh through 2026-11-29 (no new XPENG export: portal needs sign-in; receipts unchanged)
+
 ## 2026-11-27
 - [grok] Desktop charging: kW curve above the maplet; map has town and major-road labels, still cropped, no pin. Phone unchanged.
 - [grok] Desktop charging maplet: crop to fill (no stretch); simple light neighbourhood map. Phone unchanged.
