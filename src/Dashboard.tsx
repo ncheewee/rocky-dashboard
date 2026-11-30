@@ -2124,7 +2124,7 @@ function scoped<P extends object>(sc: Scope, C: (p: P) => ReactNode) {
   };
 }
 const scopeSfx = (weekly = false) => (SCOPE === "week" && LAST_WK ? ` · ${LAST_WK.label}` : weekly ? " · weekly" : "");
-const TripsWeek = scoped("week", TripList), RestWeek = scoped("week", RestPanel);
+const ChargesWeek = scoped<{ swipe?: boolean; wide?: boolean }>("week", ChargeCards), TripsWeek = scoped("week", TripList), RestWeek = scoped("week", RestPanel);
 
 const BOXPAD = 14;
 function DeskWin({ stamp, children }: { stamp?: boolean; children?: ReactNode }) {
@@ -2172,8 +2172,8 @@ export default function Dashboard() {
         {S.tyre}
         {S.charges}
         {S.style}
-        {S.cal}
         {S.speed}
+        {S.cal}
         {S.stats}
         {S.insights}
       </Page>
@@ -2197,10 +2197,12 @@ export default function Dashboard() {
           </div>
         </DeskWin>
         <DeskWin>
-          <div style={cols("minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr)")}>
+          {/* screen 2 = as in fa1e999 (charges here are last week's; screen 3 has all sessions) */}
+          <div style={cols("minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr)")}>
             <div style={framed}><Section fill><DriveHeatmap /></Section></div>
             <div style={framed}><Section fill><TripsWeek /></Section></div>
             <div style={framed}>{fill(`Resting with aircon${wl}`, <RestWeek />)}</div>
+            <div style={framed}>{fill(`Charging sessions${wl}`, <ChargesWeek swipe />)}</div>
           </div>
         </DeskWin>
         <DeskWin>
@@ -2211,9 +2213,11 @@ export default function Dashboard() {
           </div>
         </DeskWin>
         <DeskWin>
-          <div style={cols("minmax(0, 1fr) minmax(0, 1fr)")}>
-            <div style={framed}>{fill("Daily distance", <DistanceCalendar />)}</div>
-            <div style={framed}>{fill("Efficiency by speed", <SpeedBands />)}</div>
+          {/* screen 4 = as in fa1e999 (driving style and tyres also on screen 3) */}
+          <div style={{ ...grid2, gridTemplateAreas: '"a c" "b c"' }}>
+            <div style={{ ...framed, gridArea: "a" }}><Section fill><StylePanel /></Section></div>
+            <div style={{ ...framed, gridArea: "b" }}>{fill("Efficiency by speed", <SpeedBands />)}</div>
+            <div style={{ ...framed, gridArea: "c" }}>{fill("Tyre pressure", <TyrePanel />)}</div>
           </div>
         </DeskWin>
         <DeskWin>
