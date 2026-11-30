@@ -40,9 +40,9 @@ Driving style · Efficiency by speed · Trips · Driving and car stats · Insigh
   Weekends tinted purple (`#6C3FA0` light ink / `#C9A7F5` dark). Desktop: 2-column legend on the heading row, not over the plot.
 - **One page, no page-wide selector** (panel-local chips only). Tiles: last week's value + WoW delta (green better / red worse for kWh/100 km, S$/100 km, harsh per 100 km; grey for km, drives, drive time, spend, health in pts) + weekly sparkline (partial weeks hollow).
   Desktop screens (1920x950): 1 tiles + [Distance & Energy (Daily/Weekly/Monthly) | Efficiency & Cost (Last week/Last month/Max)] / [Battery health (Last 3 months/10 years) | Battery charge over time (Last week/Last month/Max)];
-  2 heatmap (opens on last week) | trips · last week | aircon rests · last week | charging · last week; 3 tyres (40%, full height) | [charging sessions (all, swipe) / driving style];
-  4 [driving style / efficiency by speed | tyres] (screens 2 and 4 kept as the owner approved them, so charging, style and tyres repeat on screen 3); 5 stats (last week vs overall) + insights.
-  Phone: the same order stacked without repeats; the daily-distance calendar is phone-only.
+  2 heatmap | [daily distance / efficiency by speed] and 4 aircon rests | trips (Latest/Longest chips) are kept exactly as live on main before PR #14;
+  3 tyres (40%, full height) | [charging sessions (all, swipe) / driving style]; 5 stats (last week vs overall) + insights. Each panel appears once.
+  Phone: the same order stacked.
   Partial weeks (<7 days of data) are faded/hollow and never a WoW baseline or best/worst.
 - **Efficiency & Cost:** kWh/100 km on the move as line + dots (left axis) with a dashed km-weighted average; estimated energy cost S$ as bars (right axis) = km x kWh/100 km x S$ per pack kWh (S$0.58 / charging efficiency). Ranges longer than 45 days switch to weekly points.
 - **Battery health:** measured capacity ÷ rated 71.2 kWh = 100%. Uncertainty band ±1.5 pt.

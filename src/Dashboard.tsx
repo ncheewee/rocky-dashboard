@@ -1,6 +1,6 @@
 import { Page, Section, Image, useState, useEffect, useRef, useGrokTheme } from "./kit";
 import type { ReactNode } from "react";
-import type { DashboardData, Bucket, Day, Week, Note, Tile, Stat, Trip } from "./data/types";
+import type { DashboardData, Bucket, Day, Week, Note, Tile, Stat } from "./data/types";
 import raw from "./data/dashboard.json";
 import carPng from "./assets/car-topdown-3x.png";
 
@@ -9,12 +9,9 @@ import carPng from "./assets/car-topdown-3x.png";
 const DATA = raw as unknown as DashboardData;
 const {
   UPDATED, READINGS_TO, START_DATE, TODAY, DELIVERY, WARRANTY_END, WARRANTY_Y8,
-  SOH_RATED_KWH, SOH, SOC_RAW, TRIPS_LONGEST, INSIGHTS, TILES, STATS, EFF_BINS, TYRE_HOT,
+  SOH_RATED_KWH, SOH, SOC_RAW, TRIPS_LONGEST, TRIPS_RECENT, INSIGHTS, TILES, STATS, EFF_BINS, TYRE_HOT,
 } = DATA;
-// ---- per-section scope (30 Nov): last-week sections re-slice these via scoped() during their own render, then restore "all" ----
-let { DAILY, CHARGES, SPEED, DRIVE_MIN, DRIVES, EFF_DAY, RESTS, REST_SUM, TYRE_COLD, STYLE_TRIPS, STYLE_PEAK, STYLE } = DATA;
-type Scope = "week" | "all";
-let SCOPE: Scope = "all";   // set per section by scoped(); "all" between renders
+const { DAILY, CHARGES, SPEED, DRIVE_MIN, DRIVES, EFF_DAY, RESTS, REST_SUM, TYRE_COLD, STYLE_TRIPS, STYLE_PEAK, STYLE } = DATA;
 const WEEKS: Week[] = DATA.WEEKS ?? [];
 const TRENDS: Note[] = DATA.TRENDS ?? [];
 // partial weeks (fewer than 7 days of data) are shown but never a baseline
@@ -22,8 +19,6 @@ const FULL_WEEKS = WEEKS.filter((w) => !w.partial);
 const LAST_WK: Week | undefined = FULL_WEEKS[FULL_WEEKS.length - 1] ?? WEEKS[WEEKS.length - 1];
 const PREV_WK: Week | undefined = LAST_WK ? [...FULL_WEEKS].reverse().find((w) => w.start < LAST_WK.start) : undefined;
 const WEEK_BUCKETS: Bucket[] = WEEKS.map((w) => ({ label: w.label, short: w.label.replace(/ [A-Z][a-z]{2}$/, ""), km: w.km, kwh: w.kwh, kwhEst: w.kwhEst, cost: w.cost, costEst: w.costEst, pending: w.pending, partial: w.partial }));
-let CAL_FROM = START_DATE, CAL_TO = TODAY;
-let TRIPS_SHOWN: Trip[] = TRIPS_LONGEST;
 
 
 // lo/hi: displayed SOC is whole %, so +-1 pt on the SOC gained (soh_lo / soh_hi)
@@ -915,7 +910,7 @@ function DistanceCalendar() {
   const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
   const months: { y: number; m: number }[] = [];
   let yy = Number(START_DATE.slice(0, 4)), mm = Number(START_DATE.slice(5, 7));
-  const ey = Number(CAL_TO.slice(0, 4)), em = Number(CAL_TO.slice(5, 7));
+  const ey = Number(TODAY.slice(0, 4)), em = Number(TODAY.slice(5, 7));
   while (yy < ey || (yy === ey && mm <= em)) {
     months.push({ y: yy, m: mm });
     mm += 1;
@@ -943,7 +938,7 @@ function DistanceCalendar() {
                 {Array.from({ length: dim }, (_, k) => {
                   const day = k + 1;
                   const key = `${y}-${pad(m)}-${pad(day)}`;
-                  const outside = key < CAL_FROM || key > CAL_TO;
+                  const outside = key < START_DATE || key > TODAY;
                   const d = byDate.get(key);
                   const km = d ? d.km : null;
                   const style = outside ? null : km === null ? UNKNOWN : BINS[binOf(km)];
@@ -1322,8 +1317,7 @@ function DriveHeatmap() {
   const monday = (d: string) => utc(d) - ((new Date(utc(d)).getUTCDay() + 6) % 7) * DAY;
   const firstMon = monday(all[0] ?? START_DATE);
   const nWeeks = Math.round((monday(all[all.length - 1] ?? START_DATE) - firstMon) / (7 * DAY)) + 1;
-  const wk0 = LAST_WK ? Math.round((utc(LAST_WK.start) - firstMon) / (7 * DAY)) : nWeeks - 1;
-  const [wk, setWk] = useState(Math.max(0, Math.min(nWeeks - 1, wk0)));
+  const [wk, setWk] = useState(nWeeks - 1);
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState(false);
   const [mode, setMode] = useState<"eff" | "km" | "min">("eff");
@@ -1567,13 +1561,24 @@ function SpeedBands() {
 
 function TripList() {
   const theme = useGrokTheme();
-  // longest 10 of the scope (Last week / Overall)
-  const trips = TRIPS_SHOWN;
+  const [mode, setMode] = useState<"longest" | "recent">("longest");
+  const trips = mode === "longest" ? TRIPS_LONGEST : TRIPS_RECENT;
+  const pills = (
+        <Pills<"longest" | "recent">
+          options={[{ value: "longest", label: "Longest 10" }, { value: "recent", label: "Latest 10" }]}
+          value={mode}
+          onChange={(v: "longest" | "recent") => setMode(v)}
+        />
+  );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined, overflow: DESK ? "hidden" : undefined }}>
       {DESK ? (
-        <HeadRow title={`Trips${scopeSfx()}`} />
-      ) : null}
+        <HeadRow title="Trips">{pills}</HeadRow>
+      ) : (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, flex: "none" }}>
+        {pills}
+      </div>
+      )}
       <div style={{ display: "flex", flexDirection: "column", flex: DESK ? 1 : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined }}>
         {trips.map((t, i) => {
           const col = effColor(t.eff);
@@ -1709,7 +1714,7 @@ const TYRE_PLACARD = 2.6, TYRE_OK = 2.6, TYRE_RED = 2.5;
 const HARSH_COLORS = ["", "#F2994A", "#E0453A"];
 // per trip, same order as STYLE_TRIPS: [peak pedal % (1 Hz max while moving), start "MM-DD HH:MM" SGT]
 const styleT = (): [number, number, number, number, number, string][] => STYLE_TRIPS.map((t, i) => [t[0], t[1], t[2], t[3], STYLE_PEAK[i]?.[0] ?? 0, STYLE_PEAK[i]?.[1] ?? "01-01 00:00"]);
-let STYLE_T = styleT();
+const STYLE_T = styleT();
 const tripR = (km: number) => 3.5 + Math.min(1, Math.max(0, (km - 2) / 33)) * 3;
 
 function MetricTiles({ items, cols }: { items: { label: string; value: string; note?: string; color: string }[]; cols?: number }) {
@@ -1731,20 +1736,29 @@ const DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function RestPanel() {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
-  // Last week = that week's rests, latest first; Overall = the 10 longest
-  const rows = SCOPE === "week" ? [...RESTS].reverse().slice(0, DESK ? 10 : RESTS.length) : [...RESTS].sort((a, b) => b[2] - a[2] || b[0].localeCompare(a[0])).slice(0, 10);
-  const maxMin = Math.max(1, ...rows.map((r) => r[2]));
+  const [mode, setMode] = useState<"latest" | "longest" | "all">("latest");
+  const rows = DESK
+    ? (mode === "longest"
+      ? [...RESTS].sort((a, b) => b[2] - a[2] || b[0].localeCompare(a[0])).slice(0, 10)
+      : [...RESTS].reverse().slice(0, 10))
+    : [...RESTS].reverse().slice(0, mode === "all" ? RESTS.length : 8);
+  const maxMin = Math.max(...RESTS.map((r) => r[2]));
   const bar = dark ? "#4FC3F7" : "#0288D1";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined, overflow: DESK ? "hidden" : undefined }}>
       <div style={{ flex: "none" }}>
-        <MetricTiles cols={DESK ? 3 : undefined} items={[
+        <MetricTiles cols={DESK ? 5 : undefined} items={[
           { label: "Rests", value: `${REST_SUM.rests}`, note: "≥ 10 min, likely aircon", color: "#00A3B4" },
           { label: "Time", value: `${REST_SUM.hours} h`, note: "parked & awake", color: "#2F80ED" },
           { label: "Energy", value: `${REST_SUM.kwh} kWh`, note: "from the pack", color: "#27AE60" },
           { label: "Cost", value: `S$${REST_SUM.sgd.toFixed(2)}`, note: "at S$0.58/kWh", color: "#EB5757" },
-          { label: "Avg draw", value: `${REST_SUM.avgKw ?? "–"} kW`, note: "standby ≈ 0.2–0.3 kW", color: "#9B51E0" },
+          { label: "Avg draw", value: `${REST_SUM.avgKw} kW`, note: "standby ≈ 0.2–0.3 kW", color: "#9B51E0" },
         ]} />
+      </div>
+      <div style={{ flex: "none" }}>
+        {DESK
+          ? <Pills<"latest" | "longest"> options={[{ value: "latest", label: "Latest 10" }, { value: "longest", label: "Longest 10" }]} value={mode === "longest" ? "longest" : "latest"} onChange={(v: "latest" | "longest") => setMode(v)} />
+          : <Pills<"latest" | "all"> options={[{ value: "latest", label: "Latest 8" }, { value: "all", label: `All ${RESTS.length}` }]} value={mode === "all" ? "all" : "latest"} onChange={(v: "latest" | "all") => setMode(v)} />}
       </div>
       <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined }}>
         {rows.map((r, i) => {
@@ -2092,40 +2106,6 @@ function EffChart() {
 }
 
 // ---- scope switch: Last week (default) / Overall; everything below follows it ----
-function applyScope(sc: Scope) {
-  SCOPE = sc;
-  const wk = sc === "week" ? LAST_WK : undefined;
-  const inW = (d: string) => !wk || (d >= wk.from && d <= wk.to);
-  const y0 = Number(START_DATE.slice(0, 4));
-  const md = (mmdd: string) => `${mmdd >= START_DATE.slice(5) ? y0 : y0 + 1}-${mmdd}`;   // "MM-DD" -> ISO (year from START_DATE)
-  DAILY = DATA.DAILY.filter((d) => inW(d.date));
-  CHARGES = DATA.CHARGES.filter((c) => !c.date || inW(c.date));
-  DRIVES = DATA.DRIVES.filter((r) => inW(r[0]));
-  DRIVE_MIN = Object.fromEntries(Object.entries(DATA.DRIVE_MIN).filter(([d]) => inW(d)));
-  EFF_DAY = Object.fromEntries(Object.entries(DATA.EFF_DAY).filter(([d]) => inW(d)));
-  RESTS = DATA.RESTS.filter((r) => inW(md(r[0])));
-  REST_SUM = wk ? { ...wk.rests, avgKw: wk.rests.avgKw ?? 0 } : DATA.REST_SUM;
-  const tc = DATA.TYRE_COLD.filter((t) => inW(t[0].slice(0, 10)));
-  TYRE_COLD = tc.length ? tc : DATA.TYRE_COLD;
-  const keep = DATA.STYLE_PEAK.map((p) => inW(md(p[1].slice(0, 5))));
-  STYLE_TRIPS = DATA.STYLE_TRIPS.filter((_, i) => keep[i]);
-  STYLE_PEAK = DATA.STYLE_PEAK.filter((_, i) => keep[i]);
-  STYLE_T = styleT();
-  STYLE = wk ? { ...DATA.STYLE, heavyPct: wk.style.heavyPct ?? DATA.STYLE.heavyPct, pedalP95: wk.style.pedalP95 ?? DATA.STYLE.pedalP95, harshPer100: wk.harsh100 ?? 0, harshAcc: wk.harshAcc, harshBrk: wk.harshBrk, latG: wk.style.latG ?? DATA.STYLE.latG, latGMax: wk.style.latGMax ?? DATA.STYLE.latGMax, brakePct: wk.style.brakePct ?? DATA.STYLE.brakePct, brakeP99: wk.style.brakeP99 ?? DATA.STYLE.brakeP99 } : DATA.STYLE;
-  SPEED = wk && wk.speed.length ? wk.speed : DATA.SPEED;
-  TRIPS_SHOWN = wk ? wk.trips : TRIPS_LONGEST;
-  CAL_FROM = wk ? wk.from : START_DATE; CAL_TO = wk ? wk.to : TODAY;
-}
-// A section rendered for one scope: globals are sliced for it during its own render, then restored to "all".
-function scoped<P extends object>(sc: Scope, C: (p: P) => ReactNode) {
-  return function Scoped(p: P) {
-    applyScope(sc);
-    try { return <>{C(p)}</>; } finally { applyScope("all"); }
-  };
-}
-const scopeSfx = (weekly = false) => (SCOPE === "week" && LAST_WK ? ` · ${LAST_WK.label}` : weekly ? " · weekly" : "");
-const ChargesWeek = scoped<{ swipe?: boolean; wide?: boolean }>("week", ChargeCards), TripsWeek = scoped("week", TripList), RestWeek = scoped("week", RestPanel);
-
 const BOXPAD = 14;
 function DeskWin({ stamp, children }: { stamp?: boolean; children?: ReactNode }) {
   const theme = useGrokTheme();
@@ -2140,7 +2120,6 @@ export default function Dashboard() {
   const theme = useGrokTheme();
   const vw = useViewportW();
   DESK = vw >= 1024;
-  const wl = LAST_WK ? ` · ${LAST_WK.label}` : "";
   // one page; desktop = five 1920x950 screens (see docs/DESIGN.md), phone = the same order stacked
   const S = {
     combo: <Section key="combo" heading="Distance & Energy"><ComboPanel /></Section>,
@@ -2148,8 +2127,8 @@ export default function Dashboard() {
     soh: <Section key="soh" heading="Battery health vs warranty"><SohPanel /></Section>,
     soc: <Section key="soc" heading="Battery charge over time"><SocChart /></Section>,
     heat: <Section key="heat" heading="Driving Heatmap"><DriveHeatmap /></Section>,
-    tripsW: <Section key="tripsW" heading={`Trips${wl}`}><TripsWeek /></Section>,
-    restW: <Section key="restW" heading={`Resting with aircon${wl}`}><RestWeek /></Section>,
+    trips: <Section key="trips" heading="Trips"><TripList /></Section>,
+    rest: <Section key="rest" heading="Resting with aircon"><RestPanel /></Section>,
     tyre: <Section key="tyre" heading="Tyre pressure"><TyrePanel /></Section>,
     charges: <Section key="charges" heading="Charging sessions"><ChargeCards /></Section>,
     style: <Section key="style" heading="Driving style"><StylePanel /></Section>,
@@ -2167,13 +2146,13 @@ export default function Dashboard() {
         {S.soh}
         {S.soc}
         {S.heat}
-        {S.tripsW}
-        {S.restW}
+        {S.cal}
+        {S.speed}
         {S.tyre}
         {S.charges}
         {S.style}
-        {S.speed}
-        {S.cal}
+        {S.rest}
+        {S.trips}
         {S.stats}
         {S.insights}
       </Page>
@@ -2197,12 +2176,13 @@ export default function Dashboard() {
           </div>
         </DeskWin>
         <DeskWin>
-          {/* screen 2 = as in fa1e999 (charges here are last week's; screen 3 has all sessions) */}
-          <div style={cols("minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr)")}>
+          {/* screen 2 = as live on main (3d449e4) */}
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap: 16 }}>
             <div style={framed}><Section fill><DriveHeatmap /></Section></div>
-            <div style={framed}><Section fill><TripsWeek /></Section></div>
-            <div style={framed}>{fill(`Resting with aircon${wl}`, <RestWeek />)}</div>
-            <div style={framed}>{fill(`Charging sessions${wl}`, <ChargesWeek swipe />)}</div>
+            <div style={{ minWidth: 0, minHeight: 0, display: "grid", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
+              <div style={framed}>{fill("Daily distance", <DistanceCalendar />)}</div>
+              <div style={framed}>{fill("Efficiency by speed", <SpeedBands />)}</div>
+            </div>
           </div>
         </DeskWin>
         <DeskWin>
@@ -2213,11 +2193,10 @@ export default function Dashboard() {
           </div>
         </DeskWin>
         <DeskWin>
-          {/* screen 4 = as in fa1e999 (driving style and tyres also on screen 3) */}
-          <div style={{ ...grid2, gridTemplateAreas: '"a c" "b c"' }}>
-            <div style={{ ...framed, gridArea: "a" }}><Section fill><StylePanel /></Section></div>
-            <div style={{ ...framed, gridArea: "b" }}>{fill("Efficiency by speed", <SpeedBands />)}</div>
-            <div style={{ ...framed, gridArea: "c" }}>{fill("Tyre pressure", <TyrePanel />)}</div>
+          {/* screen 4 = as live on main (3d449e4) */}
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
+            <div style={framed}>{fill("Resting with aircon", <RestPanel />)}</div>
+            <div style={framed}><Section fill><TripList /></Section></div>
           </div>
         </DeskWin>
         <DeskWin>
