@@ -14,7 +14,7 @@ const {
 // ---- "Last week" / "Overall" (30 Nov): these are re-sliced by applyScope() before every render (like DESK) ----
 let { DAILY, SOC_DAYS, CHARGES, SPEED, DRIVE_MIN, DRIVES, EFF_DAY, RESTS, REST_SUM, TYRE_COLD, STYLE_TRIPS, STYLE_PEAK, STYLE } = DATA;
 type Scope = "week" | "all";
-let SCOPE: Scope = "week";
+let SCOPE: Scope = "all";   // set per section by scoped(); "all" between renders
 const WEEKS: Week[] = DATA.WEEKS ?? [];
 const TRENDS: Note[] = DATA.TRENDS ?? [];
 // partial weeks (fewer than 7 days of data) are shown but never a baseline
@@ -291,7 +291,14 @@ function wow(cur: number | null | undefined, prev: number | null | undefined, be
   return { text, tone };
 }
 const n1 = (v: number | null | undefined, unit = "") => (v == null ? "–" : `${v}${unit}`);
+const TILE_SER: Partial<Record<string, (w: Week) => number | null | undefined>> = {
+  Driven: (w) => w.km, Efficiency: (w) => w.kwh100, "Per 100 km": (w) => w.sgd100, Drives: (w) => w.drives, "Drive time": (w) => w.driveH,
+  "Harsh events": (w) => w.harsh100, "Battery health": (w) => w.soh?.rel, "Spent charging": (w) => w.spend,
+};
 function weekTiles(): TileV[] {
+  return weekTiles0().map((t) => { const f = TILE_SER[t.label]; return f && WEEKS.length > 1 ? { ...t, spark: WEEKS.map((w) => ({ v: f(w) ?? null, partial: w.partial })) } : t; });
+}
+function weekTiles0(): TileV[] {
   const w = LAST_WK, p = PREV_WK;
   if (!w) return TILES;
   const vs = p ? `vs ${p.label}` : "";
@@ -350,7 +357,7 @@ function Tiles() {
   const { ref, w } = useWidth();
   const cols = DESK ? 8 : w > 0 && w < 600 ? 2 : 4;
   const [tip, setTip] = useState<number | null>(null);
-  const tiles: TileV[] = SCOPE === "week" ? weekTiles() : allTiles();
+  const tiles: TileV[] = LAST_WK ? weekTiles() : allTiles();
   return (
     <div ref={ref} style={{ minWidth: 0, flexShrink: DESK ? 0 : undefined }}>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: DESK ? 10 : 12 }}>
@@ -668,7 +675,7 @@ function ComboPanel() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
-        <HeadRow title="Distance, energy and cost">
+        <HeadRow title={`Distance, energy and cost${scopeSfx(true)}`}>
           <ChartLegend items={comboLegend} />
         </HeadRow>
       ) : (
@@ -933,7 +940,6 @@ function DistanceCalendar() {
   const months: { y: number; m: number }[] = [];
   let yy = Number(START_DATE.slice(0, 4)), mm = Number(START_DATE.slice(5, 7));
   const ey = Number(CAL_TO.slice(0, 4)), em = Number(CAL_TO.slice(5, 7));
-  if (SCOPE === "week") { yy = Number(CAL_FROM.slice(0, 4)); mm = Number(CAL_FROM.slice(5, 7)); }
   while (yy < ey || (yy === ey && mm <= em)) {
     months.push({ y: yy, m: mm });
     mm += 1;
@@ -1026,7 +1032,7 @@ function SocChart() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
-        <HeadRow title="Battery charge over time">
+        <HeadRow title={`Battery charge${scopeSfx()}`}>
           <ChartLegend items={socLegend} cols={2} align="end" />
         </HeadRow>
       ) : (
@@ -1316,7 +1322,8 @@ function DriveHeatmap() {
   const monday = (d: string) => utc(d) - ((new Date(utc(d)).getUTCDay() + 6) % 7) * DAY;
   const firstMon = monday(all[0] ?? START_DATE);
   const nWeeks = Math.round((monday(all[all.length - 1] ?? START_DATE) - firstMon) / (7 * DAY)) + 1;
-  const [wk, setWk] = useState(nWeeks - 1);
+  const wk0 = LAST_WK ? Math.round((utc(LAST_WK.start) - firstMon) / (7 * DAY)) : nWeeks - 1;
+  const [wk, setWk] = useState(Math.max(0, Math.min(nWeeks - 1, wk0)));
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState(false);
   const [mode, setMode] = useState<"eff" | "km" | "min">("eff");
@@ -1565,7 +1572,7 @@ function TripList() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined, overflow: DESK ? "hidden" : undefined }}>
       {DESK ? (
-        <HeadRow title="Trips" />
+        <HeadRow title={`Trips${scopeSfx()}`} />
       ) : null}
       <div style={{ display: "flex", flexDirection: "column", flex: DESK ? 1 : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined }}>
         {trips.map((t, i) => {
@@ -1604,34 +1611,74 @@ function weekStats(w: Week): Stat[] {
 }
 function StatTiles() {
   const theme = useGrokTheme();
-  const STATS_S = SCOPE === "week" && LAST_WK ? weekStats(LAST_WK) : STATS;
+  const w = LAST_WK;
+  const st = (l: string) => STATS.find((x) => x.label === l);
+  const tl = (l: string) => TILES.find((x) => x.label === l);
+  const kwhAll = Math.round(WEEKS.reduce((a, x) => a + x.kwhBilled, 0));
+  const ws = w ? weekStats(w) : [];
+  const wv = (l: string) => ws.find((x) => x.label === l)?.value ?? "–";
+  const pairs: { label: string; wk: string; all: string }[] = w ? [
+    { label: "Top speed", wk: wv("Top speed"), all: st("Top speed")?.value ?? "–" },
+    { label: "Harsh accel / brake", wk: wv("Harsh events"), all: st("Harsh events")?.value ?? "–" },
+    { label: "Trips", wk: wv("Trips"), all: st("Trips")?.value ?? "–" },
+    { label: "Regen share", wk: wv("Regen share"), all: tl("Regen share")?.value ?? "–" },
+    { label: "Real full range", wk: wv("Real full range"), all: tl("Real full range")?.value ?? "–" },
+    { label: "Charges", wk: `${w.charges} · ${Math.round(w.kwhBilled)} kWh`, all: `${DATA.CHARGES.length} · ${kwhAll} kWh` },
+  ] : [];
+  const covered = new Set(["Top speed", "Harsh events", "Trips", "Tyres"]);
+  const rest = STATS.filter((x) => !covered.has(x.label));
+  const head = { fontSize: 13, fontWeight: 600, color: theme.text.tertiary } as const;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${STATS_S.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
-      {STATS_S.map((s, i) => {
-        const color = s.flag ? "#F2994A" : ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
-        return (
-          <div key={s.label} style={{ borderRadius: 14, padding: DESK ? "8px 8px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
-            <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{s.label}</span>
-            <span style={{ fontSize: DESK ? 18 : 20, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "22px" : "24px" }}>{s.value}</span>
-            <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "17px" }}>{s.note}</span>
-            {s.flag && <span style={{ alignSelf: "flex-start", marginTop: 4, fontSize: 13, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#F2994A", color: "#1F2933" }}>{s.flag}</span>}
-          </div>
-        );
-      })}
+    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 10, minWidth: 0 }}>
+      {pairs.length > 0 && (
+        <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${pairs.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+          {pairs.map((p, i) => {
+            const color = ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
+            return (
+              <div key={p.label} style={{ borderRadius: 14, padding: DESK ? "8px 10px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 4, minWidth: 0, boxSizing: "border-box" }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{p.label}</span>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
+                  <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span style={{ fontSize: DESK ? 17 : 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{p.wk}</span>
+                    <span style={head}>{w!.label}</span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span style={{ fontSize: DESK ? 17 : 18, fontWeight: 700, color: theme.text.secondary, lineHeight: "22px" }}>{p.all}</span>
+                    <span style={head}>overall</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${rest.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+        {rest.map((s, i) => {
+          const color = s.flag ? "#F2994A" : ACCENTS[(i + pairs.length) % ACCENTS.length] ?? "#2F80ED";
+          return (
+            <div key={s.label} style={{ borderRadius: 14, padding: DESK ? "8px 8px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{s.label}</span>
+              <span style={{ fontSize: DESK ? 18 : 20, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "22px" : "24px" }}>{s.value}</span>
+              <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "17px" }}>{s.note}</span>
+              {s.flag && <span style={{ alignSelf: "flex-start", marginTop: 4, fontSize: 13, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#F2994A", color: "#1F2933" }}>{s.flag}</span>}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 // compact card: Last week = the week's highlights; Overall = trends (best/worst week, speed band, charging, tyres, health)
 function NoteCard() {
-  const items = (SCOPE === "week" ? LAST_WK?.notes ?? [] : TRENDS).map((n, i) => ({ label: n.label, value: n.value, note: n.note, color: ACCENTS[i % ACCENTS.length] ?? "#2F80ED" }));
-  return items.length ? <MetricTiles items={items} cols={DESK ? (SCOPE === "week" ? Math.min(items.length, 6) : 4) : undefined} /> : null;
+  const items = TRENDS.map((n, i) => ({ label: n.label, value: n.value, note: n.note, color: ACCENTS[i % ACCENTS.length] ?? "#2F80ED" }));
+  return items.length ? <MetricTiles items={items} cols={DESK ? 4 : undefined} /> : null;
 }
 function InsightsBlock() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 10 : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: 0 }}>
       <div style={{ flex: "none" }}><NoteCard /></div>
-      {SCOPE === "all" && <div style={{ flex: DESK ? 1 : undefined, minHeight: 0, overflowY: DESK ? "auto" : undefined, overflowX: "hidden" }}><InsightChips /></div>}
+      {<div style={{ flex: DESK ? 1 : undefined, minHeight: 0, overflowY: DESK ? "auto" : undefined, overflowX: "hidden" }}><InsightChips /></div>}
     </div>
   );
 }
@@ -1691,7 +1738,7 @@ function RestPanel() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined, overflow: DESK ? "hidden" : undefined }}>
       <div style={{ flex: "none" }}>
-        <MetricTiles cols={DESK ? 5 : undefined} items={[
+        <MetricTiles cols={DESK ? 3 : undefined} items={[
           { label: "Rests", value: `${REST_SUM.rests}`, note: "≥ 10 min, likely aircon", color: "#00A3B4" },
           { label: "Time", value: `${REST_SUM.hours} h`, note: "parked & awake", color: "#2F80ED" },
           { label: "Energy", value: `${REST_SUM.kwh} kWh`, note: "from the pack", color: "#27AE60" },
@@ -1991,7 +2038,7 @@ function EffChart() {
   ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
-      {DESK ? <HeadRow title="Efficiency per 100 km"><ChartLegend items={legend} /></HeadRow> : <div style={{ flex: "none" }}><ChartLegend items={legend} /></div>}
+      {DESK ? <HeadRow title={`Efficiency per 100 km${scopeSfx(true)}`}><ChartLegend items={legend} /></HeadRow> : <div style={{ flex: "none" }}><ChartLegend items={legend} /></div>}
       <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Efficiency per 100 km">
@@ -2027,8 +2074,6 @@ function EffChart() {
 }
 
 // ---- scope switch: Last week (default) / Overall; everything below follows it ----
-const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const fmtD = (d: string) => `${Number(d.slice(8, 10))} ${MON3[Number(d.slice(5, 7)) - 1] ?? ""}`;
 function applyScope(sc: Scope) {
   SCOPE = sc;
   const wk = sc === "week" ? LAST_WK : undefined;
@@ -2062,23 +2107,23 @@ function applyScope(sc: Scope) {
     SOC_PTS = SOC_ALL; SOC_T0 = START_DATE; SOC_DAYS = DATA.SOC_DAYS;
   }
 }
-function ScopeBar({ scope, onChange }: { scope: Scope; onChange: (s: Scope) => void }) {
-  const theme = useGrokTheme();
-  const span = scope === "week" && LAST_WK ? LAST_WK.label : `${fmtD(START_DATE)} – ${fmtD(TODAY)}`;
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
-      <Pills<Scope> options={[{ value: "week", label: "Last week" }, { value: "all", label: "Overall" }]} value={scope} onChange={onChange} />
-      <span style={{ fontSize: 14, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{span}</span>
-    </div>
-  );
+// A section rendered for one scope: globals are sliced for it during its own render, then restored to "all".
+function scoped<P extends object>(sc: Scope, C: (p: P) => ReactNode) {
+  return function Scoped(p: P) {
+    applyScope(sc);
+    try { return <>{C(p)}</>; } finally { applyScope("all"); }
+  };
 }
+const scopeSfx = (weekly = false) => (SCOPE === "week" && LAST_WK ? ` · ${LAST_WK.label}` : weekly ? " · weekly" : "");
+const ComboWeek = scoped("week", ComboPanel), EffWeek = scoped("week", EffChart), SocWeek = scoped("week", SocChart);
+const ChargesWeek = scoped<{ swipe?: boolean }>("week", ChargeCards), TripsWeek = scoped("week", TripList), RestWeek = scoped("week", RestPanel);
 
 const BOXPAD = 14;
-function DeskWin({ stamp, bar, children }: { stamp?: boolean; bar?: ReactNode; children?: ReactNode }) {
+function DeskWin({ stamp, children }: { stamp?: boolean; children?: ReactNode }) {
   const theme = useGrokTheme();
   return (
     <div className="rk-win">
-      <div className="rk-bar" style={{ color: theme.text.tertiary, gap: 16 }}>{bar}{stamp ? <span style={{ marginLeft: bar ? "auto" : undefined }}>{`Updated as of ${UPDATED} · XPENG data to ${READINGS_TO}`}</span> : ""}</div>
+      <div className="rk-bar" style={{ color: theme.text.tertiary }}>{stamp ? `Updated as of ${UPDATED} · XPENG data to ${READINGS_TO}` : ""}</div>
       <div className="rk-body">{children}</div>
     </div>
   );
@@ -2087,41 +2132,44 @@ export default function Dashboard() {
   const theme = useGrokTheme();
   const vw = useViewportW();
   DESK = vw >= 1024;
-  const [scope, setScope] = useState<Scope>("week");
-  applyScope(scope);
-  const bar = <ScopeBar scope={scope} onChange={setScope} />;
+  const wl = LAST_WK ? ` · ${LAST_WK.label}` : "";
+  // one page: last week first, then the trends since delivery
   const S = {
-    combo: <Section key={`combo-${scope}`} heading="Distance, energy and cost"><ComboPanel /></Section>,
-    eff: <Section key={`eff-${scope}`} heading="Efficiency per 100 km"><EffChart /></Section>,
-    heat: <Section key={`heat-${scope}`} heading="Driving Heatmap"><DriveHeatmap /></Section>,
-    soc: <Section key={`soc-${scope}`} heading="Battery charge over time"><SocChart /></Section>,
-    charges: <Section key={`charges-${scope}`} heading="Charging sessions"><ChargeCards /></Section>,
-    soh: <Section key={`soh-${scope}`} heading="Battery health vs warranty"><SohPanel /></Section>,
-    cal: <Section key={`cal-${scope}`} heading="Daily distance"><DistanceCalendar /></Section>,
-    rest: <Section key={`rest-${scope}`} heading="Resting with aircon"><RestPanel /></Section>,
-    tyre: <Section key={`tyre-${scope}`} heading="Tyre pressure"><TyrePanel /></Section>,
-    style: <Section key={`style-${scope}`} heading="Driving style"><StylePanel /></Section>,
-    speed: <Section key={`speed-${scope}`} heading="Efficiency by speed"><SpeedBands /></Section>,
-    trips: <Section key={`trips-${scope}`} heading="Trips"><TripList /></Section>,
-    stats: <Section key={`stats-${scope}`} heading="Driving and car stats"><StatTiles /></Section>,
-    insights: <Section key={`insights-${scope}`} heading="Insights"><InsightsBlock /></Section>,
+    comboW: <Section key="comboW" heading={`Distance, energy and cost${wl}`}><ComboWeek /></Section>,
+    effW: <Section key="effW" heading={`Efficiency per 100 km${wl}`}><EffWeek /></Section>,
+    socW: <Section key="socW" heading={`Battery charge${wl}`}><SocWeek /></Section>,
+    chargesW: <Section key="chargesW" heading={`Charging sessions${wl}`}><ChargesWeek /></Section>,
+    heat: <Section key="heat" heading="Driving Heatmap"><DriveHeatmap /></Section>,
+    tripsW: <Section key="tripsW" heading={`Trips${wl}`}><TripsWeek /></Section>,
+    restW: <Section key="restW" heading={`Resting with aircon${wl}`}><RestWeek /></Section>,
+    combo: <Section key="combo" heading="Distance, energy and cost · weekly"><ComboPanel /></Section>,
+    eff: <Section key="eff" heading="Efficiency per 100 km · weekly"><EffChart /></Section>,
+    soh: <Section key="soh" heading="Battery health vs warranty"><SohPanel /></Section>,
+    cal: <Section key="cal" heading="Daily distance"><DistanceCalendar /></Section>,
+    speed: <Section key="speed" heading="Efficiency by speed"><SpeedBands /></Section>,
+    style: <Section key="style" heading="Driving style"><StylePanel /></Section>,
+    tyre: <Section key="tyre" heading="Tyre pressure"><TyrePanel /></Section>,
+    stats: <Section key="stats" heading="Driving and car stats"><StatTiles /></Section>,
+    insights: <Section key="insights" heading="Insights"><InsightsBlock /></Section>,
   };
   if (!DESK) {
     return (
       <Page title="Rocky · L03 Dashboard" width="wide">
-        <div key={`t${scope}`} style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>{bar}<Tiles /></div>
+        <Tiles />
+        {S.comboW}
+        {S.effW}
+        {S.socW}
+        {S.chargesW}
+        {S.heat}
+        {S.tripsW}
+        {S.restW}
         {S.combo}
         {S.eff}
-        {S.heat}
-        {S.soc}
-        {S.charges}
         {S.soh}
         {S.cal}
-        {S.rest}
-        {S.tyre}
-        {S.style}
         {S.speed}
-        {S.trips}
+        {S.style}
+        {S.tyre}
         {S.stats}
         {S.insights}
       </Page>
@@ -2130,46 +2178,47 @@ export default function Dashboard() {
   const cell = { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden" } as const;
   const framed = { ...cell, border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: `${BOXPAD}px ${BOXPAD + 4}px`, boxSizing: "border-box" as const };
   const fill = (heading: string, body: ReactNode) => <Section heading={heading} fill>{body}</Section>;
+  const grid2 = { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: "repeat(2, minmax(0, 1fr))", gap: 16 } as const;
+  const cols = (c: string) => ({ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: c, gap: 16 }) as const;
+  // desktop windows: 1-2 = last week, 3-5 = trends and insights
   return (
     <Page title="Rocky · L03 Dashboard" width="full">
-      <div className="rkd" key={scope} style={{ width: "100%", minWidth: 0 }}>
-        <DeskWin stamp bar={bar}>
+      <div className="rkd" style={{ width: "100%", minWidth: 0 }}>
+        <DeskWin stamp>
           <Tiles />
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: "repeat(2, minmax(0, 1fr))", gap: 16, marginTop: 12 }}>
-            <div style={framed}><Section fill><ComboPanel /></Section></div>
-            <div style={framed}><Section fill><SocChart /></Section></div>
-            <div style={framed}><Section fill><SohPanel /></Section></div>
-            <div style={framed}><Section fill><StylePanel /></Section></div>
+          <div style={{ ...grid2, marginTop: 12 }}>
+            <div style={framed}><Section fill><ComboWeek /></Section></div>
+            <div style={framed}><Section fill><EffWeek /></Section></div>
+            <div style={{ ...framed, gridColumn: "1 / -1" }}><Section fill><SocWeek /></Section></div>
           </div>
         </DeskWin>
         <DeskWin>
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap: 16 }}>
+          <div style={cols("minmax(0, 4fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr)")}>
             <div style={framed}><Section fill><DriveHeatmap /></Section></div>
-            <div style={{ minWidth: 0, minHeight: 0, display: "grid", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
-              <div style={framed}>{fill("Daily distance", <DistanceCalendar />)}</div>
-              <div style={framed}>{fill("Efficiency by speed", <SpeedBands />)}</div>
-            </div>
+            <div style={framed}><Section fill><TripsWeek /></Section></div>
+            <div style={framed}>{fill(`Resting with aircon${wl}`, <RestWeek />)}</div>
+            <div style={framed}>{fill(`Charging sessions${wl}`, <ChargesWeek swipe />)}</div>
           </div>
         </DeskWin>
         <DeskWin>
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
-            <div style={framed}>{fill("Charging sessions", <ChargeCards swipe />)}</div>
-            <div style={framed}>{fill("Tyre pressure", <TyrePanel />)}</div>
+          <div style={grid2}>
+            <div style={framed}><Section fill><ComboPanel /></Section></div>
+            <div style={framed}><Section fill><EffChart /></Section></div>
+            <div style={framed}><Section fill><SohPanel /></Section></div>
+            <div style={framed}>{fill("Daily distance", <DistanceCalendar />)}</div>
           </div>
         </DeskWin>
         <DeskWin>
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
-            <div style={framed}>{fill("Resting with aircon", <RestPanel />)}</div>
-            <div style={framed}><Section fill><TripList /></Section></div>
+          <div style={{ ...grid2, gridTemplateAreas: '"a c" "b c"' }}>
+            <div style={{ ...framed, gridArea: "a" }}><Section fill><StylePanel /></Section></div>
+            <div style={{ ...framed, gridArea: "b" }}>{fill("Efficiency by speed", <SpeedBands />)}</div>
+            <div style={{ ...framed, gridArea: "c" }}>{fill("Tyre pressure", <TyrePanel />)}</div>
           </div>
         </DeskWin>
         <DeskWin>
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 16 }}>
-            <div style={{ ...framed, height: "auto", flex: "none" }}><Section heading="Other Highlights"><StatTiles /></Section></div>
-            <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
-              <div style={framed}><Section fill><EffChart /></Section></div>
-              <div style={framed}>{fill("Insights", <InsightsBlock />)}</div>
-            </div>
+            <div style={{ ...framed, height: "auto", flex: "none" }}><Section heading="Driving and car stats"><StatTiles /></Section></div>
+            <div style={framed}>{fill("Insights", <InsightsBlock />)}</div>
           </div>
         </DeskWin>
       </div>
