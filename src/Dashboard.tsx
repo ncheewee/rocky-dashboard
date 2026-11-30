@@ -1122,20 +1122,25 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
   const theme = useGrokTheme();
   const { ref, w } = useWidth();
   const N = CHARGES.length;
-  const [idx, setIdx] = useState(N - 1);
+  // wide (desktop screen 3): two cards side by side filling the panel, latest first; swipe / arrows for older
+  const W2 = DESK && wide;
+  const VIS = W2 ? 2 : 1;
+  const LIST = W2 ? [...CHARGES].reverse() : CHARGES;
+  const maxIdx = Math.max(0, N - VIS);
+  const [idx, setIdx] = useState(W2 ? 0 : N - 1);
+  const shown = (k: number) => k >= idx && k < idx + VIS;
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState(false);
   const GAP = 8, MS = 250;
   // deck = phone layout, or desktop window 3: card ~82% wide so neighbours peek in as a swipe hint
   const deck = swipe || !DESK;
-  // wide (desktop screen 3): ~55% of the old card width so neighbours peek in
-  const cardW = Math.max(1, Math.round(w * 0.82 * (DESK && wide ? 0.55 : 1))), side = (w - cardW) / 2;
+  const cardW = Math.max(1, Math.round(W2 ? (w - GAP) / 2 : w * 0.82)), side = W2 ? 0 : (w - cardW) / 2;
   const movedC = useRef(false);
   const ease = `transform ${MS}ms cubic-bezier(0.22, 0.8, 0.3, 1)`;
   const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
   const go = (to: number) => {
     setAnim(true);
-    setIdx(Math.min(N - 1, Math.max(0, to)));
+    setIdx(Math.min(maxIdx, Math.max(0, to)));
     setDx(0);
     window.setTimeout(() => setAnim(false), MS);
   };
@@ -1155,7 +1160,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       } else if (Math.abs(ddy) > 8) { s.mode = "none"; return; } else return;
     }
-    const edge = (ddx > 0 && idx === 0) || (ddx < 0 && idx === N - 1);
+    const edge = (ddx > 0 && idx === 0) || (ddx < 0 && idx === maxIdx);
     setAnim(false);
     setDx(edge ? ddx * 0.25 : ddx);
   };
@@ -1170,7 +1175,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
     go(Math.abs(ddx) > cardW * 0.22 || fast ? idx + (ddx < 0 ? 1 : -1) : idx);
   };
   const arrow = (dir: -1 | 1) => {
-    const dis = dir < 0 ? idx === 0 : idx === N - 1;
+    const dis = dir < 0 ? idx === 0 : idx === maxIdx;
     return (
       <button type="button" aria-label={dir < 0 ? "Previous session" : "Next session"} disabled={dis} onClick={() => go(idx + dir)} style={{ width: 44, height: 36, borderRadius: 999, border: `1px solid ${theme.border.default}`, background: "transparent", color: theme.text.primary, opacity: dis ? 0.3 : 1, fontSize: 22, fontWeight: 700, lineHeight: "20px", cursor: dis ? "default" : "pointer", fontFamily: "inherit", padding: 0 }}>{dir < 0 ? "‹" : "›"}</button>
     );
@@ -1180,13 +1185,13 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
     <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, maxWidth: deck && !DESK ? 560 : "none", height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {deck && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flex: "none" }}>
         {arrow(-1)}
-        <span style={{ fontSize: 14, fontWeight: 700, color: theme.text.secondary }}>{swipe ? `${idx + 1}/${N} · swipe` : `${idx + 1}/${N}`}</span>
+        <span style={{ fontSize: 14, fontWeight: 700, color: theme.text.secondary }}>{W2 ? `${idx + 1}–${Math.min(N, idx + VIS)} of ${N} · swipe` : swipe ? `${idx + 1}/${N} · swipe` : `${idx + 1}/${N}`}</span>
         {arrow(1)}
       </div>}
       <div ref={ref} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ overflow: "hidden", touchAction: DESK ? "pan-x" : "pan-y", userSelect: "none", WebkitUserSelect: "none", minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 }}>
       {w > 0 && (
       <div style={deck ? { display: "flex", gap: GAP, alignItems: DESK ? "stretch" : "flex-start", height: DESK ? "100%" : undefined, transform: `translate3d(${side - idx * (cardW + GAP) + dx}px,0,0)`, transition: anim ? ease : "none", willChange: "transform" } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 12, alignItems: "start" }}>
-      {CHARGES.map((ch, k) => {
+      {LIST.map((ch, k) => {
         const max = 8;
         const cov = Math.min(1, Math.max(0.05, ch.coverage ?? 1));
         const pts = ch.profile.map((v, i) => `${(i / Math.max(1, ch.profile.length - 1)) * 100 * cov},${30 - (v / max) * 28}`).join(" ");
@@ -1194,7 +1199,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
         const hatch = `repeating-linear-gradient(135deg, rgba(130,140,150,0.4) 0 3px, transparent 3px 7px)`;
         const stats = ch.stats;
         return (
-          <div key={ch.label} aria-hidden={deck && k !== idx ? true : undefined} onClick={() => { if (deck && k !== idx && !movedC.current) go(k); }} style={{ ...(deck ? { flex: `0 0 ${cardW}px`, width: cardW, height: DESK ? "100%" : undefined, opacity: k === idx ? 1 : 0.5, transition: `opacity ${MS}ms`, cursor: k === idx ? "default" : "pointer" } : { order: N - 1 - k }), borderRadius: 16, padding: deck ? 14 : 12, background: "#27AE60" + "14", border: "2px solid #27AE60", display: "flex", flexDirection: "column", gap: 10, minWidth: 0, minHeight: 0, boxSizing: "border-box" }}>
+          <div key={ch.label} aria-hidden={deck && !shown(k) ? true : undefined} onClick={() => { if (deck && !shown(k) && !movedC.current) go(k); }} style={{ ...(deck ? { flex: `0 0 ${cardW}px`, width: cardW, height: DESK ? "100%" : undefined, opacity: shown(k) ? 1 : 0.5, transition: `opacity ${MS}ms`, cursor: shown(k) ? "default" : "pointer" } : { order: N - 1 - k }), borderRadius: 16, padding: deck ? 14 : 12, background: "#27AE60" + "14", border: "2px solid #27AE60", display: "flex", flexDirection: "column", gap: 10, minWidth: 0, minHeight: 0, boxSizing: "border-box" }}>
             <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
               <span style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary }}>{`${ch.label} · ${ch.time}`}</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -1231,7 +1236,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
                 <span style={{ position: "absolute", right: 0 }}>{`${tEnd ?? ""}${cov < 1 ? " unplug" : ""}`}</span>
               </div>
               </div>
-              {DESK && k === idx && (
+              {DESK && shown(k) && (
                 <div style={{ width: 28, flex: "none", display: "flex", flexDirection: "column", minHeight: 0 }}>
                   <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: "flex-start", fontSize: 13, color: theme.text.tertiary, lineHeight: "13px" }}>
                     <span style={{ fontWeight: 600 }}>{`${max} kW`}</span>
@@ -1718,14 +1723,17 @@ const styleT = (): [number, number, number, number, number, string][] => STYLE_T
 const STYLE_T = styleT();
 const tripR = (km: number) => 3.5 + Math.min(1, Math.max(0, (km - 2) / 33)) * 3;
 
-function MetricTiles({ items, cols }: { items: { label: string; value: string; note?: string; color: string }[]; cols?: number }) {
+function MetricTiles({ items, cols }: { items: { label: string; value: string; note?: string; color: string; delta?: TileV["delta"] }[]; cols?: number }) {
   const theme = useGrokTheme();
   return (
     <div style={{ display: "grid", gridTemplateColumns: cols ? `repeat(${cols}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 150px), 1fr))", gap: DESK ? 8 : 10 }}>
       {items.map((t) => (
         <div key={t.label} style={{ borderRadius: 14, padding: DESK ? "6px 8px" : "10px 12px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", gap: 2, minWidth: 0, boxSizing: "border-box" }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>
-          <span style={{ fontSize: DESK ? 17 : 22, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "21px" : "26px" }}>{t.value}</span>
+          <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
+            <span style={{ fontSize: DESK ? 17 : 22, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "21px" : "26px" }}>{t.value}</span>
+            <Delta d={t.delta} />
+          </span>
           {t.note && <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px" }}>{t.note}</span>}
         </div>
       ))}
@@ -1884,6 +1892,24 @@ function TyrePanel() {
   );
 }
 
+// Driving style tiles: last full week's value + WoW vs the previous full week (partial weeks never a baseline); overall in the note
+// heavy accel (pt) lower = good · harsh / 100 km lower = good · cornering g lower = good (smoother) · braking share of time = neutral (grey)
+function styleTiles(desk: boolean): { label: string; value: string; note: string; color: string; delta?: TileV["delta"] }[] {
+  const w = LAST_WK, p = PREV_WK;
+  if (!w) return [
+    { label: desk ? "Heavy accel" : "Heavy accelerator", value: `${STYLE.heavyPct}%`, note: `p95 ${STYLE.pedalP95}%`, color: "#F2994A" },
+    { label: desk ? "Harsh" : "Harsh events", value: `${STYLE.harshPer100}`, note: `${STYLE.harshAcc} acc · ${STYLE.harshBrk} brk`, color: "#EB5757" },
+    { label: "Cornering", value: `${STYLE.latG} g`, note: `max ${STYLE.latGMax} g`, color: "#9B51E0" },
+    { label: "Braking", value: `${STYLE.brakePct}%`, note: `p99 ${STYLE.brakeP99} m/s²`, color: "#2F80ED" },
+  ];
+  const ws = w.style, ps = p?.style;
+  return [
+    { label: desk ? "Heavy accel" : "Heavy accelerator", value: n1(ws.heavyPct, "%"), delta: wow(ws.heavyPct, ps?.heavyPct, "lower", "pt"), note: `overall ${STYLE.heavyPct}%`, color: "#F2994A" },
+    { label: desk ? "Harsh /100 km" : "Harsh events /100 km", value: n1(w.harsh100), delta: wow(w.harsh100, p?.harsh100, "lower"), note: `${w.harshAcc} acc · ${w.harshBrk} brk · overall ${STYLE.harshPer100}`, color: "#EB5757" },
+    { label: "Cornering", value: n1(ws.latG, " g"), delta: wow(ws.latG, ps?.latG, "lower"), note: `max ${n1(ws.latGMax, " g")} · overall ${STYLE.latG} g`, color: "#9B51E0" },
+    { label: "Braking", value: n1(ws.brakePct, "%"), delta: wow(ws.brakePct, ps?.brakePct, "none", "pt"), note: `of moving time · overall ${STYLE.brakePct}%`, color: "#2F80ED" },
+  ];
+}
 function StylePanel() {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
@@ -1904,15 +1930,9 @@ function StylePanel() {
   const tripDay = (s: string) => `${DOW3[new Date(utc(`2026-${s.slice(0, 5)}`)).getUTCDay()] ?? ""} ${Number(s.slice(3, 5))} ${MON[Number(s.slice(0, 2)) - 1] ?? ""} ${s.slice(6)}`;
   const PEAK_MARK = 90;
   const tiles = DESK ? [
-        { label: "Heavy accel", value: `${STYLE.heavyPct}%`, note: `p95 ${STYLE.pedalP95}%`, color: "#F2994A" },
-        { label: "Harsh", value: `${STYLE.harshPer100}`, note: `${STYLE.harshAcc} acc · ${STYLE.harshBrk} brk`, color: "#EB5757" },
-        { label: "Cornering", value: `${STYLE.latG} g`, note: `max ${STYLE.latGMax} g`, color: "#9B51E0" },
-        { label: "Braking", value: `${STYLE.brakePct}%`, note: `p99 ${STYLE.brakeP99} m/s²`, color: "#2F80ED" },
+        ...styleTiles(true),
   ] : [
-        { label: "Heavy accelerator", value: `${STYLE.heavyPct}%`, note: `pedal > 50% · p95 ${STYLE.pedalP95}%`, color: "#F2994A" },
-        { label: "Harsh events", value: `${STYLE.harshPer100}`, note: `per 100 km · ${STYLE.harshAcc} accel / ${STYLE.harshBrk} brake`, color: "#EB5757" },
-        { label: "Cornering", value: `${STYLE.latG} g`, note: `p98, est. from steering · max ${STYLE.latGMax} g`, color: "#9B51E0" },
-        { label: "Braking", value: `${STYLE.brakePct}%`, note: `of moving time · p99 ${STYLE.brakeP99} m/s²`, color: "#2F80ED" },
+        ...styleTiles(false),
   ];
   const pillEl = (
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -1999,7 +2019,7 @@ function StylePanel() {
             {tiles.map((t) => (
               <div key={t.label} style={{ borderRadius: 12, padding: "8px 10px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, minWidth: 0, minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, lineHeight: "16px" }}>{t.label}</span>
-                <span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{t.value}</span>
+                <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}><span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{t.value}</span><Delta d={t.delta} /></span>
                 <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px" }}>{t.note}</span>
               </div>
             ))}
