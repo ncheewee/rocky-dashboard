@@ -82,7 +82,7 @@ def build(data, sessions, today, updated):
         kwh = round(sum(s["kwh"] for s in ss), 2); sgd = round(sum(s.get("amount_sgd") or 0 for s in ss), 2)
         prof = [p[1] for p in c["profile_15min_kw"]]
         o = ov.get(c["start"])
-        row = {"label": day(c["start"]), "tag": c["type"], "live": False, "socFrom": c["soc_start"], "socTo": c["soc_end"]}
+        row = {"date": c["start"][:10], "label": day(c["start"]), "tag": c["type"], "live": False, "socFrom": c["soc_start"], "socTo": c["soc_end"]}
         if o and o.get("final_soc_pending"):
             unplug = o["unplug"]; plugged = round((dt.datetime.fromisoformat(unplug) - cs).total_seconds() / 3600, 1)
             st = [["Billed", f"{kwh:.2f} kWh"], ["Cost", f"S${sgd:.2f}"], ["Plugged in", f"{g(plugged)} h"], ["Unplugged", hm(unplug)], ["Peak / avg", f"{g(c['peak_kw'])} / {g(round(o['kwh_billed'] / ((dt.datetime.fromisoformat(unplug) - cs).total_seconds() / 3600), 2))} kW"], ["Pack max (to 23:59)", f"{g(c['pack_temp_max_c'])} °C"]]
@@ -154,7 +154,123 @@ def build(data, sessions, today, updated):
     C["STYLE_PEAK"] = [[int(t["pedal_max"]), t["start"][5:16].replace("T", " ")] for t in trips]
     cc = ds["cluster_check"]
     C["STYLE"] = {"heavyPct": ds["heavy_pedal_pct"], "pedalP95": ds["pedal_p95"], "harshPer100": ds["harsh_per_100km"], "harshAcc": ds["harsh_accel"], "harshBrk": ds["harsh_brake"], "latG": ds["lat_g_p98_est"], "latGMax": ds["lat_g_max_est"], "brakePct": ds["brake_pct_moving"], "brakeP99": ds["brake_p99_ms2"], "silhouette": cc["silhouette"], "distinct": bool(cc["distinct"])}
+    C["WEEKS"], C["TRENDS"] = weeks(data, sessions, today, C)
     return C
+
+
+def wlabel(a, b):  # "11–15 Nov" / "30 Nov – 6 Dec"
+    a, b = dt.date.fromisoformat(a), dt.date.fromisoformat(b)
+    return f"{a.day}–{b.day} {MON[b.month-1]}" if a.month == b.month else f"{a.day} {MON[a.month-1]} – {b.day} {MON[b.month-1]}"
+
+
+def weeks(data, sessions, today, C):
+    """Mon–Sun weeks from START to TODAY for the "Last week" / "Overall" views. A week is partial when it has fewer
+    than 7 days of XPENG data (e.g. 11–15 Nov: the dashboard starts on a Wednesday); partial weeks are shown but are
+    never a week-on-week baseline or a best/worst week."""
+    x = data["xpeng"]; k = x["kpis"]
+    xw = {w["start"]: w for w in x.get("weeks", [])}
+    xd = {r["date"]: r for r in x.get("daily", [])}
+    ui_days = {r["date"]: r for r in data["daily"] if START <= r["date"] <= today}
+    buckets = {w["monday"]: w for w in data["weekly"]}
+    trips = [t for t in x.get("trips", []) if START <= t["date"] <= today]
+    ac_eff = (k.get("ac_charge_efficiency_pct") or 88) / 100; PRICE = 0.58
+    soh = data["soh_xpeng"]["points"]
+    cold = x["tyres_cold"]; rests = x["rests"]
+    rd = lambda v, n=1: None if v is None else round(v, n)
+    out = []
+    m0 = dt.date.fromisoformat(START); m0 -= dt.timedelta(days=m0.weekday())
+    end_all = dt.date.fromisoformat(today)
+    while m0 <= end_all:
+        ws, we = m0.isoformat(), (m0 + dt.timedelta(days=6)).isoformat()
+        days = [d for d in (ui_days.get((m0 + dt.timedelta(days=i)).isoformat()) for i in range(7)) if d]
+        xdays = [xd[d["date"]] for d in days if d["date"] in xd and xd[d["date"]].get("has_data")]
+        f0 = days[0]["date"] if days else ws; f1 = days[-1]["date"] if days else we
+        xw_ = xw.get(ws, {})
+        tw = [t for t in trips if ws <= t["date"] <= we]
+        km = None if any(d["km"] is None for d in days) else sum(d["km"] for d in days)
+        kmi = xw_.get("km_int") or 0
+        net = xw_.get("kwh_net"); prk = xw_.get("kwh_parked") or 0
+        kwh100 = net / kmi * 100 if net is not None and kmi else None
+        kwh100a = (net + prk) / kmi * 100 if net is not None and kmi else None
+        ss = [s_ for s_ in sessions if ws <= s_["start"][:10] <= we and s_["start"][:10] >= START and (s_.get("kwh") or s_.get("amount_sgd") or s_.get("pending"))]
+        spend = sum(s_.get("amount_sgd") or s_.get("amount_estimate_sgd") or 0 for s_ in ss)
+        sp = [p_ for p_ in soh if ws <= p_["date"] <= we]
+        tc = [t for t in cold if ws <= t["t"][:10] <= we]
+        sd = sum((t["soc_start"] - t["soc_end"]) for t in tw if t.get("soc_start") is not None and t.get("soc_end") is not None)
+        tkm = sum(t["km"] for t in tw)
+        odo = max([xd[d["date"]]["odo_eod"] for d in days if d["date"] in xd and xd[d["date"]].get("odo_eod")] or [None], key=lambda v: v or 0)
+        ha, hb = xw_.get("harsh_accel", 0), xw_.get("harsh_brake", 0)
+        top = max(tw, key=lambda t: t["max_kmh"] or 0) if tw else None
+        b = buckets.get(ws, {})
+        tr = lambda t: {"when": f"{day(t['start'])} · {hm(t['start'])}", "km": t["km"], "min": t["duration_min"], "eff": t["kwh_per_100km"], "max": t["max_kmh"], "avg": t["moving_avg_kmh"]}
+        wr = [r for r in rests if ws <= r["date"] <= we]
+        w = {"start": ws, "end": we, "from": f0, "to": f1, "label": wlabel(f0, f1), "partial": len(xdays) < 7,
+             "days": len(xdays), "km": km, "kmInt": rd(kmi), "drives": len(tw), "driveH": xw_.get("drive_h"),
+             "kwh100": rd(kwh100), "kwh100All": rd(kwh100a), "sgd100": rd(kwh100a / ac_eff * PRICE, 2) if kwh100a else None,
+             "regenPct": rd(xw_["kwh_regen"] / xw_["kwh_out"] * 100, 0) if xw_.get("kwh_out") else None, "regenKwh": xw_.get("kwh_regen"),
+             "harshAcc": ha, "harshBrk": hb, "harsh100": rd((ha + hb) / kmi * 100) if kmi else None,
+             "style": {"heavyPct": xw_.get("heavy_pedal_pct"), "pedalP95": xw_.get("pedal_p95"), "latG": xw_.get("lat_g_p98_est"), "latGMax": xw_.get("lat_g_max_est"),
+                       "brakePct": xw_.get("brake_pct_moving"), "brakeP99": xw_.get("brake_p99_ms2")},
+             "topKmh": top["max_kmh"] if top else None, "topAt": day(top["start"]) if top else None,   # trip day (the exact instant is in STATS for the overall top)
+             "charges": len(ss), "kwhBilled": rd(sum(s_.get("kwh") or s_.get("kwh_estimate") or 0 for s_ in ss), 2), "spend": rd(spend, 2),
+             "pending": any(s_.get("pending") for s_ in ss), "sites": sorted({s_["site"] for s_ in ss if s_.get("site")}),
+             "kwh": b.get("kwh", 0.0), "kwhEst": b.get("kwh_est", 0.0), "cost": b.get("cost", 0.0), "costEst": b.get("cost_est", 0.0),
+             "soh": ({"date": sp[-1]["date"], "rel": sp[-1]["soh_rated_pct"], "pctNew": sp[-1]["soh_rel_pct"], "kwh": sp[-1]["kwh_per_100pct"]} if sp else None),
+             # real full-charge range this week: km / SOC used (only with >= 20 SOC points used, like the overall tile)
+             "rangeKm": round(tkm / sd * 100) if sd >= 20 else None, "odo": odo,
+             "tyre": ([tc[-1]["t"], tc[-1]["fl"], tc[-1]["fr"], tc[-1]["rl"], tc[-1]["rr"]] if tc else None),
+             "speed": [{"band": b_["bin_kmh"], "time": b_["time_pct"], "km": b_["km_pct"], "kmAbs": b_["km"], "eff": b_["kwh_per_100km"]} for b_ in xw_.get("speed_bins", [])],
+             "trips": [tr(t) for t in sorted(tw, key=lambda t: -t["km"])[:10]],
+             "rests": {"rests": len(wr), "hours": rd(sum(r["min"] for r in wr) / 60), "kwh": rd(sum(r["kwh"] for r in wr), 2),
+                       "sgd": rd(sum(r["kwh"] for r in wr) * PRICE, 2), "avgKw": rd(sum(r["kwh"] for r in wr) / (sum(r["min"] for r in wr) / 60), 2) if wr else None}}
+        # week highlights (label / value / note)
+        n = []
+        if tw:
+            lt = max(tw, key=lambda t: t["km"]); n.append({"label": "Longest drive", "value": f"{g(lt['km'])} km", "note": f"{day(lt['start'])} · {g(lt['kwh_per_100km'])} kWh/100 km"})
+        if top: n.append({"label": "Top speed", "value": f"{g(top['max_kmh'])} km/h", "note": w["topAt"]})
+        kd = [d for d in days if d["km"] is not None]
+        if kd:
+            bd = max(kd, key=lambda d: d["km"]); n.append({"label": "Busiest day", "value": f"{g(bd['km'])} km", "note": day(bd["date"])})
+        cw = [c for c in C["CHARGES"] if ws <= c["date"] <= we]
+        if ss:
+            n.append({"label": "Charging", "value": f"{len(ss)} session{'s' if len(ss) > 1 else ''}",
+                      "note": " · ".join([f"{w['kwhBilled']:g} kWh"] + [f"{c['socFrom']}→{c['socTo']}%" for c in cw] + w["sites"])})
+        else:
+            n.append({"label": "Charging", "value": "none", "note": "no session this week"})
+        if tc:
+            v = [tc[-1][q] for q in ("fl", "fr", "rl", "rr")]
+            n.append({"label": "Tyres (cold)", "value": f"{min(v):.2f}–{max(v):.2f} bar" if min(v) != max(v) else f"{v[0]:.2f} bar", "note": day(tc[-1]["t"])})
+        if wr: n.append({"label": "Aircon rests", "value": f"{w['rests']['hours']:g} h", "note": f"{len(wr)} rests · {w['rests']['kwh']:g} kWh"})
+        w["notes"] = n
+        out.append(w)
+        m0 += dt.timedelta(days=7)
+    # overall trends
+    full = [w for w in out if not w["partial"] and w["kwh100"] is not None]
+    T = []
+    if full:
+        b_, w_ = min(full, key=lambda w: w["kwh100"]), max(full, key=lambda w: w["kwh100"])
+        T.append({"label": "Best week", "value": f"{b_['kwh100']:g} kWh/100 km", "note": f"{b_['label']} · {g(b_['km'])} km"})
+        if len(full) > 1: T.append({"label": "Worst week", "value": f"{w_['kwh100']:g} kWh/100 km", "note": f"{w_['label']} · {g(w_['km'])} km"})
+        bk = max(full, key=lambda w: w["km"] or 0); T.append({"label": "Most driven", "value": f"{g(bk['km'])} km", "note": f"{bk['label']} · {bk['drives']} drives"})
+    sb = [s_ for s_ in x["speed_bins"] if s_["kwh_per_100km"] and s_["km_pct"] >= 5]   # >= 5% of the km: no 100+ km/h artefact
+    if sb:
+        e = min(sb, key=lambda s_: s_["kwh_per_100km"])
+        T.append({"label": "Most efficient speed", "value": f"{e['bin_kmh'].replace('-', '–')} km/h", "note": f"{e['kwh_per_100km']:g} kWh/100 km · {e['km_pct']:g}% of km"})
+    ch = sorted([s_ for s_ in sessions if s_["start"][:10] >= START and (s_.get("kwh") or s_.get("pending"))], key=lambda s_: s_["start"])
+    big = [s_ for s_ in ch if (s_.get("kwh") or s_.get("kwh_estimate") or 0) >= 20]
+    if len(big) >= 2:
+        t_ = [dt.datetime.fromisoformat(s_["start"]) for s_ in big]
+        gap = sum((t_[i + 1] - t_[i]).total_seconds() for i in range(len(t_) - 1)) / (len(t_) - 1) / 86400
+        hrs = sorted(t.hour + t.minute / 60 for t in t_); mid = (hrs[(len(hrs) - 1) // 2] + hrs[len(hrs) // 2]) / 2
+        sites = sorted({s_.get("site") for s_ in ch if s_.get("site")})
+        T.append({"label": "Charging habit", "value": f"every {gap:.1f} days", "note": " · ".join([f"{len(big)} overnight charges", f"plug-in ~{int(mid):02d}:{int(mid % 1 * 60):02d}"] + sites)})
+    if len(cold) >= 2:
+        av = lambda t: sum(t[q] for q in ("fl", "fr", "rl", "rr")) / 4
+        a, z = cold[0], cold[-1]; dd = (dt.date.fromisoformat(z["t"][:10]) - dt.date.fromisoformat(a["t"][:10])).days
+        T.append({"label": "Tyre drift (cold)", "value": f"{av(a):.2f} → {av(z):.2f} bar", "note": f"{av(z) - av(a):+.2f} bar in {dd} days · 4-wheel average"})
+    if len(soh) >= 2:
+        T.append({"label": "Battery health", "value": f"{soh[0]['soh_rated_pct']:g}% → {soh[-1]['soh_rated_pct']:g}%", "note": f"{len(soh)} full-charge readings · ±1.5 pt each"})
+    return out, T
 
 
 def main():

@@ -97,6 +97,8 @@ python3 scripts/build_ui_data.py --today 2026-11-29 --updated "30 Nov 2026"   # 
 - File: `src/data/dashboard.json`, typed by `src/data/types.ts` (`DashboardData`), `schemaVersion: 1`.
 - Keys are UPPER_CASE (historical naming): `UPDATED`, `TODAY`, `DAILY`, `WEEKLY`, `MONTHLY`,
   `SOH`, `CHARGES`, `TILES`, `STATS`, `DRIVES`, … — see `types.ts` for all of them and their shapes.
+  `WEEKS` (one row per Mon–Sun week, `partial` when <7 days of XPENG data) and `TRENDS` (overall insight notes) drive the
+  "Last week" / "Overall" scope chips; they are rebuilt by `build_ui_data.py` on every refresh, nothing to edit by hand.
 - `TODAY` = last day on the daily chart. Monday refresh: the Sunday before. A later MNL receipt extends `TODAY` to that session’s start date. `DAILY` never contains days after `TODAY`. Combo **kWh / S$** are receipt billed (wall), not pack-ingested; km after `READINGS_TO` is null (dashed).
 - `CHARGES[].site` (optional): charging site = development name only (e.g. "Nuovo"), from the MNL receipt's Location via
   `scripts/parse_mnl_receipt.py`. Never a street, unit, postal code, GPS pin, VIN or receipt number. A neighbourhood-level

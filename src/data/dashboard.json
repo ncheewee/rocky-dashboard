@@ -317,6 +317,7 @@
  "SOC_DAYS": 19,
  "CHARGES": [
   {
+   "date": "2026-11-11",
    "label": "Wed 11 Nov",
    "tag": "AC",
    "live": false,
@@ -394,6 +395,7 @@
    ]
   },
   {
+   "date": "2026-11-14",
    "label": "Sat 14 Nov",
    "tag": "AC",
    "live": false,
@@ -475,6 +477,7 @@
    ]
   },
   {
+   "date": "2026-11-21",
    "label": "Sat 21 Nov",
    "tag": "AC",
    "live": false,
@@ -557,6 +560,7 @@
    ]
   },
   {
+   "date": "2026-11-26",
    "label": "Thu 26 Nov",
    "tag": "AC",
    "live": false,
@@ -1343,7 +1347,7 @@
   "Regen recovered 113.1 kWh = 41% of the energy used to drive.",
   "118 trips, 50.0 h behind the wheel, average trip 11.1 km at 35.2 km/h moving.",
   "Top speed 122 km/h (Wed 25 Nov 10:12); peak 107 kW drawn, 93 kW regen.",
-  "Most efficient band: 100+ km/h; crawling under 20 km/h costs 22.9 kWh/100 km.",
+  "Most efficient band: 40-60 km/h; crawling under 20 km/h costs 22.9 kWh/100 km.",
   "Busiest day 2026-11-11 (Wed) with 141 km; Rocky moved every single day.",
   "Weekdays average 69 km, weekends 69 km; most driving starts around 18:00.",
   "Longest trip 37.1 km on 2026-11-13 at 11.7 kWh/100 km.",
@@ -3955,5 +3959,710 @@
   "brakeP99": 1.53,
   "silhouette": 0.33,
   "distinct": false
- }
+ },
+ "WEEKS": [
+  {
+   "start": "2026-11-09",
+   "end": "2026-11-15",
+   "from": "2026-11-11",
+   "to": "2026-11-15",
+   "label": "11–15 Nov",
+   "partial": true,
+   "days": 5,
+   "km": 487,
+   "kmInt": 487.5,
+   "drives": 31,
+   "driveH": 16.8,
+   "kwh100": 12.0,
+   "kwh100All": 12.7,
+   "sgd100": 8.03,
+   "regenPct": 39.0,
+   "regenKwh": 38.23,
+   "harshAcc": 4,
+   "harshBrk": 5,
+   "harsh100": 1.8,
+   "style": {
+    "heavyPct": 1.6,
+    "pedalP95": 42.0,
+    "latG": 0.21,
+    "latGMax": 0.39,
+    "brakePct": 14.0,
+    "brakeP99": 1.53
+   },
+   "topKmh": 112.0,
+   "topAt": "Wed 11 Nov",
+   "charges": 3,
+   "kwhBilled": 89.62,
+   "spend": 51.98,
+   "pending": false,
+   "sites": [
+    "Nuovo"
+   ],
+   "kwh": 89.62,
+   "kwhEst": 0.0,
+   "cost": 51.98,
+   "costEst": 0.0,
+   "soh": {
+    "date": "2026-11-15",
+    "rel": 106.2,
+    "pctNew": 100.5,
+    "kwh": 75.6
+   },
+   "rangeKm": 633,
+   "odo": 561.0,
+   "tyre": [
+    "2026-11-15 18:07",
+    2.67,
+    2.67,
+    2.67,
+    2.67
+   ],
+   "speed": [
+    {
+     "band": "0-20",
+     "time": 34.5,
+     "km": 8.5,
+     "kmAbs": 41.3,
+     "eff": 22.8
+    },
+    {
+     "band": "20-40",
+     "time": 19.9,
+     "km": 15.9,
+     "kmAbs": 77.7,
+     "eff": 11.2
+    },
+    {
+     "band": "40-60",
+     "time": 21.5,
+     "km": 28.4,
+     "kmAbs": 138.6,
+     "eff": 9.6
+    },
+    {
+     "band": "60-80",
+     "time": 17.2,
+     "km": 31.3,
+     "kmAbs": 152.7,
+     "eff": 10.3
+    },
+    {
+     "band": "80-100",
+     "time": 6.7,
+     "km": 15.4,
+     "kmAbs": 75.1,
+     "eff": 10.8
+    },
+    {
+     "band": "100+",
+     "time": 0.2,
+     "km": 0.5,
+     "kmAbs": 2.2,
+     "eff": null
+    }
+   ],
+   "trips": [
+    {
+     "when": "Fri 13 Nov · 21:49",
+     "km": 37.1,
+     "min": 73.0,
+     "eff": 11.7,
+     "max": 96.0,
+     "avg": 43.1
+    },
+    {
+     "when": "Wed 11 Nov · 08:39",
+     "km": 33.4,
+     "min": 64.0,
+     "eff": 12.3,
+     "max": 104.0,
+     "avg": 42.5
+    },
+    {
+     "when": "Sun 15 Nov · 21:09",
+     "km": 31.2,
+     "min": 47.0,
+     "eff": 11.5,
+     "max": 86.0,
+     "avg": 48.8
+    },
+    {
+     "when": "Thu 12 Nov · 22:44",
+     "km": 30.8,
+     "min": 46.0,
+     "eff": 11.7,
+     "max": 103.0,
+     "avg": 52.1
+    },
+    {
+     "when": "Sun 15 Nov · 09:15",
+     "km": 28.7,
+     "min": 47.0,
+     "eff": 11.6,
+     "max": 91.0,
+     "avg": 45.7
+    },
+    {
+     "when": "Sun 15 Nov · 19:44",
+     "km": 28.5,
+     "min": 60.0,
+     "eff": 11.4,
+     "max": 92.0,
+     "avg": 40.7
+    },
+    {
+     "when": "Wed 11 Nov · 21:40",
+     "km": 23.8,
+     "min": 39.0,
+     "eff": 12.0,
+     "max": 107.0,
+     "avg": 48.3
+    },
+    {
+     "when": "Thu 12 Nov · 06:52",
+     "km": 20.0,
+     "min": 46.0,
+     "eff": 11.3,
+     "max": 86.0,
+     "avg": 34.9
+    },
+    {
+     "when": "Wed 11 Nov · 10:01",
+     "km": 19.8,
+     "min": 31.0,
+     "eff": 11.6,
+     "max": 95.0,
+     "avg": 42.9
+    },
+    {
+     "when": "Sat 14 Nov · 09:08",
+     "km": 19.5,
+     "min": 46.0,
+     "eff": 12.2,
+     "max": 81.0,
+     "avg": 36.2
+    }
+   ],
+   "rests": {
+    "rests": 6,
+    "hours": 2.6,
+    "kwh": 1.43,
+    "sgd": 0.83,
+    "avgKw": 0.55
+   },
+   "notes": [
+    {
+     "label": "Longest drive",
+     "value": "37.1 km",
+     "note": "Fri 13 Nov · 11.7 kWh/100 km"
+    },
+    {
+     "label": "Top speed",
+     "value": "112 km/h",
+     "note": "Wed 11 Nov"
+    },
+    {
+     "label": "Busiest day",
+     "value": "141 km",
+     "note": "Wed 11 Nov"
+    },
+    {
+     "label": "Charging",
+     "value": "3 sessions",
+     "note": "89.62 kWh · 34→96% · 52→99% · Nuovo"
+    },
+    {
+     "label": "Tyres (cold)",
+     "value": "2.67 bar",
+     "note": "Sun 15 Nov"
+    },
+    {
+     "label": "Aircon rests",
+     "value": "2.6 h",
+     "note": "6 rests · 1.43 kWh"
+    }
+   ]
+  },
+  {
+   "start": "2026-11-16",
+   "end": "2026-11-22",
+   "from": "2026-11-16",
+   "to": "2026-11-22",
+   "label": "16–22 Nov",
+   "partial": false,
+   "days": 7,
+   "km": 358,
+   "kmInt": 359.0,
+   "drives": 40,
+   "driveH": 14.9,
+   "kwh100": 12.8,
+   "kwh100All": 14.2,
+   "sgd100": 8.99,
+   "regenPct": 41.0,
+   "regenKwh": 32.12,
+   "harshAcc": 5,
+   "harshBrk": 3,
+   "harsh100": 2.2,
+   "style": {
+    "heavyPct": 1.7,
+    "pedalP95": 43.0,
+    "latG": 0.22,
+    "latGMax": 0.37,
+    "brakePct": 13.0,
+    "brakeP99": 1.53
+   },
+   "topKmh": 101.0,
+   "topAt": "Sun 22 Nov",
+   "charges": 1,
+   "kwhBilled": 59.54,
+   "spend": 34.54,
+   "pending": false,
+   "sites": [
+    "Nuovo"
+   ],
+   "kwh": 59.54,
+   "kwhEst": 0.0,
+   "cost": 34.54,
+   "costEst": 0.0,
+   "soh": {
+    "date": "2026-11-22",
+    "rel": 104.9,
+    "pctNew": 99.3,
+    "kwh": 74.7
+   },
+   "rangeKm": 561,
+   "odo": 919.0,
+   "tyre": [
+    "2026-11-22 17:40",
+    2.64,
+    2.64,
+    2.64,
+    2.67
+   ],
+   "speed": [
+    {
+     "band": "0-20",
+     "time": 40.0,
+     "km": 11.6,
+     "kmAbs": 41.7,
+     "eff": 22.5
+    },
+    {
+     "band": "20-40",
+     "time": 23.4,
+     "km": 21.6,
+     "kmAbs": 77.4,
+     "eff": 11.7
+    },
+    {
+     "band": "40-60",
+     "time": 20.8,
+     "km": 31.2,
+     "kmAbs": 112.1,
+     "eff": 9.7
+    },
+    {
+     "band": "60-80",
+     "time": 11.4,
+     "km": 24.1,
+     "kmAbs": 86.7,
+     "eff": 10.8
+    },
+    {
+     "band": "80-100",
+     "time": 4.3,
+     "km": 11.5,
+     "kmAbs": 41.1,
+     "eff": 10.2
+    },
+    {
+     "band": "100+",
+     "time": 0.0,
+     "km": 0.0,
+     "kmAbs": 0.1,
+     "eff": null
+    }
+   ],
+   "trips": [
+    {
+     "when": "Sun 22 Nov · 21:17",
+     "km": 30.4,
+     "min": 42.0,
+     "eff": 11.5,
+     "max": 99.0,
+     "avg": 52.7
+    },
+    {
+     "when": "Fri 20 Nov · 22:58",
+     "km": 24.7,
+     "min": 42.0,
+     "eff": 13.3,
+     "max": 93.0,
+     "avg": 42.9
+    },
+    {
+     "when": "Mon 16 Nov · 06:51",
+     "km": 20.5,
+     "min": 68.0,
+     "eff": 13.1,
+     "max": 84.0,
+     "avg": 30.6
+    },
+    {
+     "when": "Tue 17 Nov · 06:50",
+     "km": 19.1,
+     "min": 40.0,
+     "eff": 11.3,
+     "max": 87.0,
+     "avg": 38.2
+    },
+    {
+     "when": "Thu 19 Nov · 06:51",
+     "km": 19.1,
+     "min": 40.0,
+     "eff": 11.5,
+     "max": 80.0,
+     "avg": 37.4
+    },
+    {
+     "when": "Sun 22 Nov · 08:57",
+     "km": 18.1,
+     "min": 34.0,
+     "eff": 13.2,
+     "max": 89.0,
+     "avg": 41.3
+    },
+    {
+     "when": "Mon 16 Nov · 17:18",
+     "km": 17.5,
+     "min": 46.0,
+     "eff": 13.0,
+     "max": 71.0,
+     "avg": 30.0
+    },
+    {
+     "when": "Tue 17 Nov · 18:18",
+     "km": 17.2,
+     "min": 41.0,
+     "eff": 11.5,
+     "max": 81.0,
+     "avg": 32.3
+    },
+    {
+     "when": "Fri 20 Nov · 08:12",
+     "km": 16.0,
+     "min": 34.0,
+     "eff": 11.2,
+     "max": 80.0,
+     "avg": 39.1
+    },
+    {
+     "when": "Sun 22 Nov · 11:04",
+     "km": 15.4,
+     "min": 20.0,
+     "eff": 11.3,
+     "max": 101.0,
+     "avg": 52.7
+    }
+   ],
+   "rests": {
+    "rests": 14,
+    "hours": 5.1,
+    "kwh": 2.4,
+    "sgd": 1.39,
+    "avgKw": 0.47
+   },
+   "notes": [
+    {
+     "label": "Longest drive",
+     "value": "30.4 km",
+     "note": "Sun 22 Nov · 11.5 kWh/100 km"
+    },
+    {
+     "label": "Top speed",
+     "value": "101 km/h",
+     "note": "Sun 22 Nov"
+    },
+    {
+     "label": "Busiest day",
+     "value": "73 km",
+     "note": "Sun 22 Nov"
+    },
+    {
+     "label": "Charging",
+     "value": "1 session",
+     "note": "59.54 kWh · 26→99% · Nuovo"
+    },
+    {
+     "label": "Tyres (cold)",
+     "value": "2.64–2.67 bar",
+     "note": "Sun 22 Nov"
+    },
+    {
+     "label": "Aircon rests",
+     "value": "5.1 h",
+     "note": "14 rests · 2.4 kWh"
+    }
+   ]
+  },
+  {
+   "start": "2026-11-23",
+   "end": "2026-11-29",
+   "from": "2026-11-23",
+   "to": "2026-11-29",
+   "label": "23–29 Nov",
+   "partial": false,
+   "days": 7,
+   "km": 464,
+   "kmInt": 464.8,
+   "drives": 47,
+   "driveH": 18.3,
+   "kwh100": 12.6,
+   "kwh100All": 13.6,
+   "sgd100": 8.59,
+   "regenPct": 42.0,
+   "regenKwh": 42.79,
+   "harshAcc": 8,
+   "harshBrk": 6,
+   "harsh100": 3.0,
+   "style": {
+    "heavyPct": 2.2,
+    "pedalP95": 43.0,
+    "latG": 0.26,
+    "latGMax": 0.39,
+    "brakePct": 12.0,
+    "brakeP99": 1.53
+   },
+   "topKmh": 122.0,
+   "topAt": "Wed 25 Nov",
+   "charges": 1,
+   "kwhBilled": 55.28,
+   "spend": 32.07,
+   "pending": false,
+   "sites": [
+    "Nuovo"
+   ],
+   "kwh": 55.28,
+   "kwhEst": 0.0,
+   "cost": 32.07,
+   "costEst": 0.0,
+   "soh": {
+    "date": "2026-11-27",
+    "rel": 103.1,
+    "pctNew": 97.6,
+    "kwh": 73.4
+   },
+   "rangeKm": 553,
+   "odo": 1383.0,
+   "tyre": [
+    "2026-11-29 08:59",
+    2.61,
+    2.61,
+    2.61,
+    2.61
+   ],
+   "speed": [
+    {
+     "band": "0-20",
+     "time": 37.2,
+     "km": 10.9,
+     "kmAbs": 50.7,
+     "eff": 23.4
+    },
+    {
+     "band": "20-40",
+     "time": 22.9,
+     "km": 20.7,
+     "kmAbs": 96.2,
+     "eff": 11.5
+    },
+    {
+     "band": "40-60",
+     "time": 24.7,
+     "km": 36.2,
+     "kmAbs": 168.2,
+     "eff": 9.9
+    },
+    {
+     "band": "60-80",
+     "time": 12.3,
+     "km": 24.7,
+     "kmAbs": 114.8,
+     "eff": 10.1
+    },
+    {
+     "band": "80-100",
+     "time": 2.8,
+     "km": 7.3,
+     "kmAbs": 33.9,
+     "eff": 10.5
+    },
+    {
+     "band": "100+",
+     "time": 0.1,
+     "km": 0.2,
+     "kmAbs": 1.0,
+     "eff": null
+    }
+   ],
+   "trips": [
+    {
+     "when": "Tue 24 Nov · 17:47",
+     "km": 29.5,
+     "min": 77.0,
+     "eff": 11.9,
+     "max": 72.0,
+     "avg": 34.5
+    },
+    {
+     "when": "Wed 25 Nov · 21:51",
+     "km": 26.0,
+     "min": 43.0,
+     "eff": 11.5,
+     "max": 102.0,
+     "avg": 45.1
+    },
+    {
+     "when": "Wed 25 Nov · 15:44",
+     "km": 24.5,
+     "min": 51.0,
+     "eff": 11.7,
+     "max": 93.0,
+     "avg": 38.2
+    },
+    {
+     "when": "Thu 26 Nov · 15:22",
+     "km": 21.8,
+     "min": 30.0,
+     "eff": 11.0,
+     "max": 91.0,
+     "avg": 50.2
+    },
+    {
+     "when": "Wed 25 Nov · 13:33",
+     "km": 21.5,
+     "min": 44.0,
+     "eff": 12.3,
+     "max": 84.0,
+     "avg": 37.4
+    },
+    {
+     "when": "Mon 23 Nov · 18:09",
+     "km": 19.6,
+     "min": 45.0,
+     "eff": 12.0,
+     "max": 76.0,
+     "avg": 34.4
+    },
+    {
+     "when": "Thu 26 Nov · 08:14",
+     "km": 19.2,
+     "min": 49.0,
+     "eff": 11.9,
+     "max": 81.0,
+     "avg": 32.9
+    },
+    {
+     "when": "Thu 26 Nov · 17:57",
+     "km": 17.1,
+     "min": 36.0,
+     "eff": 10.8,
+     "max": 82.0,
+     "avg": 40.5
+    },
+    {
+     "when": "Fri 27 Nov · 18:05",
+     "km": 17.1,
+     "min": 29.0,
+     "eff": 10.6,
+     "max": 76.0,
+     "avg": 41.1
+    },
+    {
+     "when": "Fri 27 Nov · 08:49",
+     "km": 16.3,
+     "min": 33.0,
+     "eff": 11.1,
+     "max": 78.0,
+     "avg": 36.3
+    }
+   ],
+   "rests": {
+    "rests": 9,
+    "hours": 4.4,
+    "kwh": 2.21,
+    "sgd": 1.28,
+    "avgKw": 0.51
+   },
+   "notes": [
+    {
+     "label": "Longest drive",
+     "value": "29.5 km",
+     "note": "Tue 24 Nov · 11.9 kWh/100 km"
+    },
+    {
+     "label": "Top speed",
+     "value": "122 km/h",
+     "note": "Wed 25 Nov"
+    },
+    {
+     "label": "Busiest day",
+     "value": "103 km",
+     "note": "Wed 25 Nov"
+    },
+    {
+     "label": "Charging",
+     "value": "1 session",
+     "note": "55.28 kWh · 31→100% · Nuovo"
+    },
+    {
+     "label": "Tyres (cold)",
+     "value": "2.61 bar",
+     "note": "Sun 29 Nov"
+    },
+    {
+     "label": "Aircon rests",
+     "value": "4.4 h",
+     "note": "9 rests · 2.21 kWh"
+    }
+   ]
+  }
+ ],
+ "TRENDS": [
+  {
+   "label": "Best week",
+   "value": "12.6 kWh/100 km",
+   "note": "23–29 Nov · 464 km"
+  },
+  {
+   "label": "Worst week",
+   "value": "12.8 kWh/100 km",
+   "note": "16–22 Nov · 358 km"
+  },
+  {
+   "label": "Most driven",
+   "value": "464 km",
+   "note": "23–29 Nov · 47 drives"
+  },
+  {
+   "label": "Most efficient speed",
+   "value": "40–60 km/h",
+   "note": "9.7 kWh/100 km · 31.9% of km"
+  },
+  {
+   "label": "Charging habit",
+   "value": "every 5.0 days",
+   "note": "4 overnight charges · plug-in ~22:50 · Nuovo"
+  },
+  {
+   "label": "Tyre drift (cold)",
+   "value": "2.67 → 2.61 bar",
+   "note": "-0.06 bar in 18 days · 4-wheel average"
+  },
+  {
+   "label": "Battery health",
+   "value": "105% → 103.1%",
+   "note": "4 full-charge readings · ±1.5 pt each"
+  }
+ ]
 }

@@ -324,7 +324,8 @@ def summarise(d, charges, trips, daily, harsh_acc, harsh_brk):
         f"Regen recovered {f(e_reg, 1)} kWh = {f(e_reg / e_out * 100 if e_out else None)}% of the energy used to drive.",
         f"{len(tw)} trips, {f(drv.dt.sum() / 3600, 1)} h behind the wheel, average trip {f(km_int / len(tw) if tw else None, 1)} km at {kpis['avg_moving_kmh']} km/h moving.",
         f"Top speed {f(kpis['top_speed_kmh'])} km/h ({top.t.strftime('%a %d %b %H:%M') if top is not None else '?'}); peak {f(pmax)} kW drawn, {f(-pmin)} kW regen.",
-        f"Most efficient band: {min([s for s in sp if s['kwh_per_100km']], key=lambda s: s['kwh_per_100km'])['bin_kmh']} km/h; crawling under 20 km/h costs {sp[0]['kwh_per_100km']} kWh/100 km.",
+        # efficient band only among bands with >= 5% of the km (a few km at 100+ km/h is not a trend)
+        f"Most efficient band: {min([s for s in sp if s['kwh_per_100km'] and s['km_pct'] >= 5], key=lambda s: s['kwh_per_100km'])['bin_kmh']} km/h; crawling under 20 km/h costs {sp[0]['kwh_per_100km']} kWh/100 km.",
         (f"Busiest day {busiest['date']} ({busiest['dow']}) with {f(busiest['km'])} km; " + (f"{len(zero_days)} day(s) parked all day." if zero_days else "Rocky moved every single day.")) if busiest else "",
         f"Weekdays average {f(wkday_km)} km, weekends {f(wkend_km)} km; most driving starts around {peak_hr:02d}:00.",
         f"Longest trip {f(longest['km'], 1)} km on {longest['date']} at {longest['kwh_per_100km']} kWh/100 km." if longest else "",
@@ -455,6 +456,39 @@ def extras(d, trips, daily, harsh_acc, harsh_brk):
              "brake_pct_moving": r1((dm.ldcu_brkpedalst > 0).mean() * 100, 0),
              "brake_p99_ms2": r1(-drv.acc.quantile(.01), 2), "accel_p99_ms2": r1(drv.acc.quantile(.99), 2),
              "cluster_check": cl, "trips": feats}
+    # 3b. per Mon–Sun week (SGT), for the dashboard's "Last week" / "Overall" views: the overall formulas, on that week's rows
+    weeks = []
+    prk = w[w.state == "parked_awake"]
+    ht_a = d.t.iloc[list(harsh_acc)] if len(harsh_acc) else d.t.iloc[[]]
+    ht_b = d.t.iloc[list(harsh_brk)] if len(harsh_brk) else d.t.iloc[[]]
+    w0 = (START - pd.Timedelta(days=START.dayofweek)).normalize()
+    last = d.t.max()
+    while w0 <= last:
+        w1 = w0 + pd.Timedelta(days=7)
+        x = drv[(drv.t >= w0) & (drv.t < w1)]
+        if len(x):
+            xm = x[x.spd > 0]; km = float(x.km.sum())
+            e_out = float(x.e_kwh.clip(lower=0).sum()); e_reg = float(-x.e_kwh.clip(upper=0).sum())
+            pk = prk[(prk.t >= w0) & (prk.t < w1)]
+            na = int(((ht_a >= max(w0, START)) & (ht_a < w1)).sum()); nb = int(((ht_b >= max(w0, START)) & (ht_b < w1)).sum())
+            xb = xm.assign(bin=pd.cut(xm.spd, [0, 20, 40, 60, 80, 100, 250], labels=["0-20", "20-40", "40-60", "60-80", "80-100", "100+"], include_lowest=True))
+            sb = []
+            for b_ in ["0-20", "20-40", "40-60", "60-80", "80-100", "100+"]:
+                g = xb[xb.bin == b_]; kb = float(g.km.sum())
+                sb.append({"bin_kmh": b_, "time_pct": r1(g.dt.sum() / xm.dt.sum() * 100, 1) if len(xm) else 0, "km_pct": r1(kb / km * 100, 1) if km else 0,
+                           "km": r1(kb, 1), "kwh_per_100km": r1(float(g.e_kwh.sum()) / kb * 100, 1) if kb > 3 else None})
+            weeks.append({"start": w0.strftime("%Y-%m-%d"), "data_from": max(w0, START).strftime("%Y-%m-%d"),
+                          "data_to": min(x.t.max(), last).strftime("%Y-%m-%d"),
+                          "km_int": r1(km, 1), "kwh_net": r1(e_out - e_reg, 2), "kwh_out": r1(e_out, 2), "kwh_regen": r1(e_reg, 2),
+                          "kwh_parked": r1(max(float(pk.e_kwh.sum()), 0), 2), "drive_h": r1(float(x.dt.sum()) / 3600, 1),
+                          "harsh_accel": na, "harsh_brake": nb,
+                          "heavy_pedal_pct": r1((xm.ldcu_accpedalsig > 50).mean() * 100, 1) if len(xm) else None,
+                          "pedal_p95": r1(xm.ldcu_accpedalsig.quantile(.95), 0) if len(xm) else None,
+                          "lat_g_p98_est": r1(latg[x.index].quantile(.98), 2), "lat_g_max_est": r1(latg[x.index].quantile(.999), 2),
+                          "brake_pct_moving": r1((xm.ldcu_brkpedalst > 0).mean() * 100, 0) if len(xm) else None,
+                          "brake_p99_ms2": r1(-x.acc.quantile(.01), 2), "top_kmh": r1(float(x.spd[x.spd < 255].max()), 0),
+                          "speed_bins": sb})
+        w0 = w1
     # 4. weekday vs weekend (days from START with data)
     dd = [r for r in daily if r["date"] >= s0 and r["has_data"]]
     tw = [t_ for t_ in trips if t_["date"] >= s0]
@@ -475,7 +509,7 @@ def extras(d, trips, daily, harsh_acc, harsh_brk):
                       "min_per_day": r1(sum(r["drive_min"] or 0 for r in days_) / n, 0), "moving_kmh": r1(mv_km / mv_h if mv_h else None, 1),
                       "kwh_per_100km": r1(e_ / kmi * 100 if kmi else None, 1), "peak_hours": sorted(top), "min_by_hour_per_day": prof}
     effs = [v for hrs in eff_dh.values() for v in hrs if v is not None]
-    return {"rests": rests, "rest_summary": rest_summary, "tyres_daily_bar": tyres, "driving_style": style, "weekday_weekend": part,
+    return {"rests": rests, "rest_summary": rest_summary, "tyres_daily_bar": tyres, "driving_style": style, "weekday_weekend": part, "weeks": weeks,
             "tyres_cold": cold, "tyres_hot_latest": hot_latest, "tyre_placard_bar": TYRE_PLACARD_BAR,
             "eff_by_date_hour": eff_dh, "eff_by_date": eff_day,
             # soft scale centred on the overall driving average: green < 0.9 x avg <= amber < 1.15 x avg <= red
