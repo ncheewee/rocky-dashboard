@@ -62,9 +62,14 @@ def build(data, sessions, today, updated):
     C["WEEKLY"] = [{"label": w["week"], "km": w["km"], "kwh": w["kwh"], "kwhEst": w["kwh_est"], "cost": w["cost"], "costEst": w["cost_est"], "pending": w["pending"]} for w in data["weekly"]]
     C["MONTHLY"] = [{"label": m["month"], "short": m["short"], "km": m["km"], "kwh": m["kwh"], "kwhEst": m["kwh_est"], "cost": m["cost"], "costEst": m["cost_est"], "pending": m["pending"]} for m in data["monthly"]]
 
+    # kWh USED driving per day (XPENG pack energy while moving; not kWh charged) — None when the day has no XPENG data
+    xdaily = {r["date"]: r for r in (data.get("xpeng") or {}).get("daily", []) if r.get("has_data")}
+
     def dl(r):
         d = dt.date.fromisoformat(r["date"])
-        return {"date": r["date"], "label": f"{DOW[d.weekday()]} {d.day}", "short": str(d.day), "km": r["km"], "src": r["km_source"], "kwh": r["kwh"], "kwhEst": r["kwh_est"], "cost": r["cost"], "costEst": r["cost_est"], "pending": r["pending"]}
+        xr = xdaily.get(r["date"])
+        used = round(xr["kwh_driving"], 2) if xr and xr.get("kwh_driving") is not None else None
+        return {"date": r["date"], "label": f"{DOW[d.weekday()]} {d.day}", "short": str(d.day), "km": r["km"], "src": r["km_source"], "kwh": r["kwh"], "kwhEst": r["kwh_est"], "cost": r["cost"], "costEst": r["cost_est"], "pending": r["pending"], "kwhUsed": used}
     C["DAILY"] = [dl(r) for r in data["daily"] if r["date"] <= today]
     sx = data["soh_xpeng"]
     # health basis: rated pack (71.2 kWh) = 100%; pctNew = vs first measured capacity

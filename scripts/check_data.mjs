@@ -19,6 +19,7 @@ if (d.schemaVersion !== 1) bad.push(`schemaVersion ${d.schemaVersion} (UI expect
 if (d.SOH_RATED_KWH !== 71.2) bad.push("SOH_RATED_KWH must be 71.2 (health = capacity / rated)");
 if (d.TILES?.length !== 8) bad.push("TILES must have 8 entries (8x1 desktop row)");
 if (d.DAILY?.some((r) => r.date > d.TODAY)) bad.push("DAILY has days after TODAY");
+if (d.DAILY?.some((r) => r.kwhUsed !== undefined && r.kwhUsed !== null && !(typeof r.kwhUsed === "number" && r.kwhUsed >= 0))) bad.push("DAILY.kwhUsed must be a number >= 0 or null");
 // CHARGES[].site (optional): development name only - no digits (postal/unit/receipt no.), no street words, no "#"
 for (const c of d.CHARGES ?? []) {
   if (c.site === undefined) continue;
