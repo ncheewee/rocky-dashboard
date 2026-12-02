@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-02
+- [grok] Desktop: tile and stats labels stay the same on week / month / max; heatmap Duration chip, 23:00 row visible, no desktop heatmap/calendar legends; 100+ speed band on last month; Window 3 cards capped and driving style left/right like 1440. Phone unchanged.
 - [grok] Desktop: 4×2 tiles with WoW beside the value and Last week / Last month / Max to the right; health chip off the line; calendar km bottom-right; speed / rest / stats period chips; Top 10 Trips; Window 3 and 5 use the 1440 composition on 1080. Phone unchanged.
 - [grok] Window 1: efficiency overlays Distance & Energy on the right axis; Charge & Discharge / Battery health titles; health chips Last month / Last 1 year / Max; spend legend dropped; tile WoW stays on one line.
 - [grok] Desktop windows keep one composition across Mac/PC/monitors: centred 1920×1000 stage, 4×2 tiles under 1400 px, compact chrome on short screens, charging map always under the kW curve. Phone unchanged.

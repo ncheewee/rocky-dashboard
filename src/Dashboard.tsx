@@ -331,11 +331,11 @@ function fromWeek(w: Week): PeriodN {
     topKmh: w.topKmh, topAt: w.topAt, tyre: w.tyre, speed: w.speed, rests: w.rests,
   };
 }
+const SPEED_BANDS = ["0-20", "20-40", "40-60", "60-80", "80-100", "100+"] as const;
 function mergeSpeed(wks: Week[]): SpeedBin[] {
-  const bands = ["0-20", "20-40", "40-60", "60-80", "80-100", "100+"];
   const hours = wks.reduce((a, w) => a + (w.driveH ?? 0), 0);
   const totKm = wks.reduce((a, w) => a + (w.kmInt || 0), 0);
-  return bands.map((band) => {
+  return SPEED_BANDS.map((band) => {
     let kmAbs = 0, timeH = 0, effKm = 0, effW = 0;
     for (const w of wks) {
       const s = w.speed.find((b) => b.band === band);
@@ -345,12 +345,15 @@ function mergeSpeed(wks: Week[]): SpeedBin[] {
       timeH += ((s.time || 0) / 100) * (w.driveH ?? 0);
       if (s.eff != null && k > 0) { effKm += k; effW += s.eff * k; }
     }
+    const overall = SPEED.find((b) => b.band === band);
+    // week-level 100+ often has too little km to compute eff; keep the band and use overall when the period actually has km
+    const eff = effKm > 0 ? r1(effW / effKm) : (kmAbs >= 1 ? overall?.eff ?? null : null);
     return {
       band,
       km: totKm > 0 ? r1((kmAbs / totKm) * 100) : 0,
       time: hours > 0 ? r1((timeH / hours) * 100) : 0,
       kmAbs: r1(kmAbs),
-      eff: effKm > 0 ? r1(effW / effKm) : null,
+      eff,
     };
   });
 }
@@ -405,11 +408,16 @@ function prevOf(r: Rng): PeriodN | null {
   return p ? aggregateRange(p[0], p[1], "prev") : null;
 }
 function speedFor(r: Rng): SpeedBin[] {
-  if (r === "max") return SPEED;
-  return periodOf(r).speed;
+  const src = r === "max" ? SPEED : periodOf(r).speed;
+  return SPEED_BANDS.map((band) => {
+    const s = src.find((b) => b.band === band);
+    const overall = SPEED.find((b) => b.band === band);
+    if (!s) return overall ?? { band, time: 0, km: 0, kmAbs: 0, eff: null };
+    const hasKm = (s.kmAbs ?? 0) >= 1 || s.km > 0;
+    return { ...s, band, eff: s.eff != null ? s.eff : (hasKm ? overall?.eff ?? null : null) };
+  });
 }
 function periodTiles(r: Rng): TileV[] {
-  if (r === "max") return allTiles();
   const w = periodOf(r), p = prevOf(r);
   const vs = p ? `vs ${p.label}` : "";
   const delta = (cur: number | null | undefined, prev: number | null | undefined, better: "lower" | "higher" | "none", unit: "pct" | "pt" = "pct") => wow(cur, prev, better, unit);
@@ -835,10 +843,10 @@ function DistanceCalendar() {
                     <div
                       key={key}
                       title={outside ? undefined : km === null ? `${day} ${names[m - 1]}: no data yet` : `${day} ${names[m - 1]}: ${Math.round(km)} km`}
-                      style={{ aspectRatio: DESK ? undefined : "1 / 1", height: DESK ? "100%" : undefined, minHeight: 0, borderRadius: 8, background: style ? style.bg : "transparent", color: style ? style.ink : theme.text.tertiary, border: style ? "none" : `1px solid ${theme.border.subtle}`, display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: DESK ? undefined : undefined, padding: DESK ? "5px 6px" : "4px 5px", minWidth: 0, overflow: "hidden", boxSizing: "border-box" }}
+                      style={{ aspectRatio: DESK ? undefined : "1 / 1", height: DESK ? "100%" : undefined, minHeight: 0, borderRadius: 8, background: style ? style.bg : "transparent", color: style ? style.ink : theme.text.tertiary, border: style ? "none" : `1px solid ${theme.border.subtle}`, display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: DESK ? undefined : undefined, padding: DESK ? "3px 4px" : "4px 5px", minWidth: 0, overflow: "hidden", boxSizing: "border-box" }}
                     >
-                      <span style={{ fontSize: 13, lineHeight: "13px", fontWeight: 500, opacity: DESK ? 0.62 : 1, alignSelf: "flex-start" }}>{day}</span>
-                      <span style={{ fontSize: DESK ? 13 : 15, lineHeight: DESK ? "13px" : "16px", fontWeight: 800, textAlign: "right", letterSpacing: DESK ? "-0.03em" : undefined, alignSelf: "flex-end", marginTop: DESK ? "auto" : undefined }}>{outside ? "" : km === null ? "?" : Math.round(km)}</span>
+                      <span style={{ fontSize: 13, lineHeight: "13px", fontWeight: 500, opacity: DESK ? 0.62 : 1, alignSelf: "flex-start", flex: "none" }}>{day}</span>
+                      <span style={{ fontSize: DESK ? 13 : 15, lineHeight: DESK ? "13px" : "16px", fontWeight: 800, textAlign: "right", letterSpacing: DESK ? "-0.03em" : undefined, alignSelf: "flex-end", marginTop: "auto", flex: "none" }}>{outside ? "" : km === null ? "?" : Math.round(km)}</span>
                     </div>
                   );
                 })}
@@ -847,6 +855,7 @@ function DistanceCalendar() {
           );
         })}
       </div>
+      {!DESK && (
       <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 14px", alignItems: "center", fontSize: 13, color: theme.text.secondary, flex: "none" }}>
         {[{ label: "? no data", bg: UNKNOWN.bg }, ...BINS.map((b) => ({ label: b.label, bg: b.bg }))].map((b) => (
           <span key={b.label} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -856,6 +865,7 @@ function DistanceCalendar() {
         ))}
         <span style={{ color: theme.text.tertiary }}>km/day</span>
       </div>
+      )}
     </div>
   );
 }
@@ -1004,7 +1014,8 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
   const { ref, w } = useWidth();
   const N = CHARGES.length;
   // wide (desktop screen 3): two cards when the stage is wide enough; one peeking card on small desktops
-  const W2 = DESK && wide && !NARROW;
+  // two cards once the pane is ~1440-wide; 1080 CSS and 1080-at-scale use the same cap as 1440
+  const W2 = DESK && wide && (typeof window !== "undefined" ? window.innerWidth >= 1200 : !NARROW);
   const VIS = W2 ? 2 : 1;
   const LIST = W2 ? [...CHARGES].reverse() : CHARGES;
   const maxIdx = Math.max(0, N - VIS);
@@ -1012,10 +1023,11 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
   const shown = (k: number) => k >= idx && k < idx + VIS;
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState(false);
-  const GAP = 8, MS = 250;
+  const GAP = 8, MS = 250, CARD_MAX = 440;
   // deck = phone layout, or desktop window 3: card ~82% wide so neighbours peek in as a swipe hint
   const deck = swipe || !DESK;
-  const cardW = Math.max(1, Math.round(W2 ? (w - GAP) / 2 : w * 0.82)), side = W2 ? 0 : (w - cardW) / 2;
+  const cardW = Math.max(1, Math.round(W2 ? Math.min(CARD_MAX, (w - GAP) / 2) : w * 0.82));
+  const side = W2 ? Math.max(0, (w - (cardW * VIS + GAP * (VIS - 1))) / 2) : (w - cardW) / 2;
   const movedC = useRef(false);
   const ease = `transform ${MS}ms cubic-bezier(0.22, 0.8, 0.3, 1)`;
   const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
@@ -1072,7 +1084,8 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
       </div>}
       <div ref={ref} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ overflow: "hidden", touchAction: DESK ? "pan-x" : "pan-y", userSelect: "none", WebkitUserSelect: "none", minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 }}>
       {w > 0 && (
-      <div style={deck ? { display: "flex", gap: GAP, alignItems: DESK ? "stretch" : "flex-start", height: DESK ? "100%" : undefined, transform: `translate3d(${side - idx * (cardW + GAP) + dx}px,0,0)`, transition: anim ? ease : "none", willChange: "transform" } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 12, alignItems: "start" }}>
+      <div style={W2 ? { width: cardW * VIS + GAP * (VIS - 1), maxWidth: "100%", height: "100%", margin: "0 auto", overflow: "hidden" } : { height: DESK ? "100%" : undefined, minWidth: 0 }}>
+      <div style={deck ? { display: "flex", gap: GAP, alignItems: DESK ? "stretch" : "flex-start", height: DESK ? "100%" : undefined, transform: `translate3d(${(W2 ? 0 : side) - idx * (cardW + GAP) + dx}px,0,0)`, transition: anim ? ease : "none", willChange: "transform" } : { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 12, alignItems: "start" }}>
       {LIST.map((ch, k) => {
         const max = 8;
         const cov = Math.min(1, Math.max(0.05, ch.coverage ?? 1));
@@ -1142,6 +1155,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
           </div>
         );
       })}
+      </div>
       </div>
       )}
       </div>
@@ -1226,8 +1240,7 @@ function DriveHeatmap() {
   const tint = "#9B51E0";
   const hoursN = Math.max(1, hMax - hMin + 1);
   const DATE_H = DESK ? 22 : 26, TOT_H = DESK ? 20 : 24;
-  const gridChrome = DATE_H + TOT_H + 38;
-  const rowH = DESK && gridBox.h > 80 ? Math.max(14, Math.floor((gridBox.h - gridChrome + 3) / hoursN) - 3) : (w >= 760 ? 30 : 26);
+  const rowH = w >= 760 ? 30 : 26;
   const head = { fontSize: 13, color: theme.text.tertiary, textAlign: "center" as const };
   const weekLabel = (i: number) => {
     const m0 = firstMon + i * 7 * DAY;
@@ -1296,7 +1309,8 @@ function DriveHeatmap() {
     );
   };
   const grid7 = { display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 3 } as const;
-  const step = rowH + 3, colH = hours.length * step - 3, ppm = step / 60, MINH = 10;
+  const hourGrid = { display: "grid", gridTemplateRows: `repeat(${hoursN}, minmax(0, 1fr))`, gap: 3, minHeight: 0 } as const;
+  const step = rowH + 3, colHPhone = hoursN * step - 3, ppm = step / 60, MINH = 10, spanMin = hoursN * 60;
   const hm = (m: number) => `${pad(Math.floor(m / 60))}:${pad(Math.floor(m % 60))}`;
   const blockStyle = (r: (typeof DRIVES)[number]) => mode === "eff" ? (r[5] === null ? { bg: dark ? "#4A5058" : "#C9CED4", ink: theme.text.primary } : effStyle(r[5], dark)) : mode === "km" ? kmStyle(r[3], dark) : todStyle(r[4], dark) ?? { bg: theme.bg.subtle, ink: theme.text.primary };
   const inWeek = DRIVES.map((r, i) => (shownDates.includes(r[0]) ? i : -1)).filter((i) => i >= 0);
@@ -1304,19 +1318,21 @@ function DriveHeatmap() {
   const curR = cur === null ? undefined : DRIVES[cur];
   const curText = (r: (typeof DRIVES)[number]) => [`${DOW3[new Date(utc(r[0])).getUTCDay()] ?? ""} ${Number(r[0].slice(8, 10))} ${mon[Number(r[0].slice(5, 7)) - 1] ?? ""} · ${hm(r[1])}–${hm(r[2])}`, `${r[3]} km · ${r[4]} min · ${r[5] === null ? "< 1 km" : `${r[5].toFixed(1)} kWh/100 km`}`];
   const cells = (dates: string[]) => dates.map((d) => (
-    <div key={d} style={{ position: "relative", height: colH, minWidth: 0 }}>
-      {hours.map((h, k) => <div key={h} style={{ position: "absolute", left: 0, right: 0, top: k * step, height: rowH, borderRadius: 6, background: weekend(d) ? tint + "12" : theme.bg.subtle }} />)}
+    <div key={d} style={{ position: "relative", height: DESK ? "100%" : colHPhone, minWidth: 0, minHeight: 0, ...(DESK ? hourGrid : {}) }}>
+      {hours.map((h, k) => <div key={h} style={DESK ? { minHeight: 0, borderRadius: 6, background: weekend(d) ? tint + "12" : theme.bg.subtle } : { position: "absolute", left: 0, right: 0, top: k * step, height: rowH, borderRadius: 6, background: weekend(d) ? tint + "12" : theme.bg.subtle }} />)}
       {DRIVES.map((r, i) => {
         if (r[0] !== d) return null;
-        const top = (r[1] - hMin * 60) * ppm, hgt = Math.max(MINH, (r[2] - r[1]) * ppm);
+        const top = DESK ? `${((r[1] - hMin * 60) / spanMin) * 100}%` : (r[1] - hMin * 60) * ppm;
+        const hgt = DESK ? `${Math.max(2.4, ((r[2] - r[1]) / spanMin) * 100)}%` : Math.max(MINH, (r[2] - r[1]) * ppm);
         const s = blockStyle(r), on = i === cur;
         const label = mode === "eff" ? (r[5] === null ? "" : r[5].toFixed(1)) : mode === "km" ? r[3].toFixed(1) : `${r[4]}`;
+        const hgtPx = DESK ? 20 : (typeof hgt === "number" ? hgt : 20);
         return (
           <div key={i} role="button" aria-label={curText(r).join(" · ")} title={DESK ? undefined : curText(r).join(" · ")} onClick={() => { if (!moved.current) setSel(i); }}
             onPointerEnter={(e) => { if (e.pointerType === "mouse") { setSel(i); if (DESK && ref.current) { const b = ref.current.getBoundingClientRect(); setTip({ x: e.clientX - b.left, y: e.clientY - b.top, lines: curText(r) }); } } }}
             onPointerMove={(e) => { if (DESK && e.pointerType === "mouse" && ref.current) { const b = ref.current.getBoundingClientRect(); setTip({ x: e.clientX - b.left, y: e.clientY - b.top, lines: curText(r) }); } }}
             onPointerLeave={() => { if (DESK) setTip(null); }}
-            style={{ position: "absolute", left: 1, right: 1, top, height: hgt, borderRadius: 5, background: s.bg, color: s.ink, fontSize: 13, fontWeight: 700, lineHeight: "14px", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", boxShadow: on ? `0 0 0 2px ${theme.text.primary}` : `0 0 0 1px ${theme.bg.base}`, zIndex: on ? 2 : 1, cursor: "pointer" }}>{!DESK && hgt >= 17 ? label : ""}</div>
+            style={{ position: "absolute", left: 1, right: 1, top, height: hgt, borderRadius: 5, background: s.bg, color: s.ink, fontSize: 13, fontWeight: 700, lineHeight: "14px", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", boxShadow: on ? `0 0 0 2px ${theme.text.primary}` : `0 0 0 1px ${theme.bg.base}`, zIndex: on ? 2 : 1, cursor: "pointer" }}>{!DESK && hgtPx >= 17 ? label : ""}</div>
         );
       })}
     </div>
@@ -1327,8 +1343,8 @@ function DriveHeatmap() {
     const ds = DRIVES.filter((r) => r[0] === d);
     return mode === "km" ? ds.reduce((a, r) => a + r[3], 0).toFixed(0) : `${ds.reduce((a, r) => a + r[4], 0)}`;
   };
-  const sep = (x: number) => <div style={{ height: 2, borderRadius: 1, background: theme.bg.base, opacity: 0.7, margin: "3px 0", marginRight: x }} />;
-  const heatPills = <Pills<"eff" | "km" | "min"> options={[{ value: "eff", label: "Efficiency" }, { value: "km", label: "Distance" }, { value: "min", label: "Minutes" }]} value={mode} onChange={(m: "eff" | "km" | "min") => setMode(m)} />;
+  const sep = (x: number) => <div style={{ height: 2, borderRadius: 1, background: theme.bg.base, opacity: 0.7, margin: "3px 0", marginRight: x, flex: "none" }} />;
+  const heatPills = <Pills<"eff" | "km" | "min"> options={[{ value: "eff", label: "Efficiency" }, { value: "km", label: "Distance" }, { value: "min", label: "Duration" }]} value={mode} onChange={(m: "eff" | "km" | "min") => setMode(m)} />;
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, maxWidth: DESK ? "none" : 760, height: DESK ? "100%" : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined, position: "relative" }}>
       {DESK ? <HeadRow title="Driving Heatmap">{heatPills}</HeadRow> : <div style={{ flex: "none" }}>{heatPills}</div>}
@@ -1344,37 +1360,37 @@ function DriveHeatmap() {
         {curR && <span>{curText(curR)[1]}</span>}
       </div>
       )}
-      <div ref={gridBox.ref} style={{ flex: DESK ? 1 : undefined, minHeight: DESK ? 0 : undefined, overflow: "hidden" }}>
+      <div ref={gridBox.ref} style={{ flex: DESK ? 1 : undefined, minHeight: DESK ? 0 : undefined, overflow: "hidden", display: DESK ? "flex" : undefined, flexDirection: DESK ? "column" : undefined }}>
       {w > 0 && (
-        <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ display: "grid", gridTemplateColumns: `${labelW}px minmax(0, 1fr)`, columnGap: 3, rowGap: 3, touchAction: DESK ? "pan-x" : "pan-y", userSelect: "none", WebkitUserSelect: "none", width: w }}>
+        <div onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ display: "grid", gridTemplateColumns: `${labelW}px minmax(0, 1fr)`, gridTemplateRows: "auto minmax(0, 1fr)", columnGap: 3, rowGap: 3, touchAction: DESK ? "pan-x" : "pan-y", userSelect: "none", WebkitUserSelect: "none", width: w, height: DESK ? "100%" : undefined, minHeight: 0 }}>
           <div />
           <div style={grid7}>{["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <div key={`w${i}`} style={{ ...head, fontWeight: 600 }}>{d}</div>)}</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-            <div style={{ height: DATE_H }} />
-            <div style={{ ...head, height: TOT_H, lineHeight: `${TOT_H}px`, textAlign: "right", paddingRight: 4, fontWeight: 700, color: theme.text.secondary }}>{mode === "eff" ? "day" : mode}</div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 3, minHeight: 0, height: DESK ? "100%" : undefined }}>
+            <div style={{ height: DATE_H, flex: "none" }} />
+            <div style={{ ...head, height: TOT_H, lineHeight: `${TOT_H}px`, textAlign: "right", paddingRight: 4, fontWeight: 700, color: theme.text.secondary, flex: "none" }}>{mode === "eff" ? "day" : mode === "min" ? "min" : mode}</div>
             {sep(-3)}
-            <div style={{ position: "relative", height: colH }}>
-              {hours.map((h, k) => <div key={`h${h}`} style={{ ...head, position: "absolute", right: 4, top: k * step, lineHeight: "14px" }}>{pad(h)}</div>)}
+            <div style={DESK ? { ...hourGrid, flex: 1 } : { position: "relative", height: colHPhone }}>
+              {hours.map((h, k) => <div key={`h${h}`} style={DESK ? { ...head, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", paddingRight: 4, lineHeight: "14px" } : { ...head, position: "absolute", right: 4, top: k * step, lineHeight: "14px" }}>{pad(h)}</div>)}
             </div>
           </div>
-          <div style={{ position: "relative", overflow: "hidden", minWidth: 0 }}>
-            <div style={{ position: "relative", transform: `translate3d(${dx}px,0,0)`, transition: anim ? ease : "none", willChange: "transform" }}>
+          <div style={{ position: "relative", overflow: "hidden", minWidth: 0, minHeight: 0, height: DESK ? "100%" : undefined }}>
+            <div style={{ position: "relative", transform: `translate3d(${dx}px,0,0)`, transition: anim ? ease : "none", willChange: "transform", height: DESK ? "100%" : undefined }}>
               {[wi - 1, wi, wi + 1].filter((i) => i >= 0 && i < nWeeks).map((wkI) => {
                 const ds = datesFor(wkI);
                 return (
-                  <div key={wkI} aria-hidden={wkI !== wi ? true : undefined} style={wkI === wi ? { display: "flex", flexDirection: "column", gap: 3 } : { position: "absolute", top: 0, left: wkI < wi ? -slideW : slideW, width: slideW - 3, display: "flex", flexDirection: "column", gap: 3 }}>
-                    <div style={grid7}>
+                  <div key={wkI} aria-hidden={wkI !== wi ? true : undefined} style={wkI === wi ? { display: "flex", flexDirection: "column", gap: 3, height: DESK ? "100%" : undefined, minHeight: 0 } : { position: "absolute", top: 0, left: wkI < wi ? -slideW : slideW, width: slideW - 3, display: "flex", flexDirection: "column", gap: 3, height: DESK ? "100%" : undefined }}>
+                    <div style={{ ...grid7, flex: "none" }}>
                       {ds.map((d) => (
                         <div key={`d${d}`} style={{ ...head, fontSize: 14, fontWeight: 800, color: weekend(d) ? "#FFFFFF" : theme.text.primary, background: weekend(d) ? "#6C3FA0" : theme.bg.base, opacity: has(d) ? 1 : 0.35, borderRadius: 6, height: DATE_H, lineHeight: `${DATE_H}px` }}>{Number(d.slice(8, 10))}</div>
                       ))}
                     </div>
-                    <div style={grid7}>
+                    <div style={{ ...grid7, flex: "none" }}>
                       {ds.map((d) => (
                         <div key={`t${d}`} style={{ ...head, fontWeight: 700, color: has(d) ? theme.text.primary : theme.text.tertiary, background: theme.bg.base, border: `1.5px ${has(d) ? "solid" : "dashed"} ${weekend(d) ? "#6C3FA0" : theme.border.strong}`, borderRadius: 999, height: TOT_H, lineHeight: `${TOT_H - 3}px`, boxSizing: "border-box", minWidth: 0 }}>{total(d)}</div>
                       ))}
                     </div>
                     {sep(0)}
-                    <div style={grid7}>{cells(ds)}</div>
+                    <div style={{ ...grid7, flex: DESK ? 1 : undefined, minHeight: 0 }}>{cells(ds)}</div>
                   </div>
                 );
               })}
@@ -1383,15 +1399,16 @@ function DriveHeatmap() {
         </div>
       )}
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: DESK ? "4px 12px" : "8px 14px", alignItems: "center", fontSize: 13, color: theme.text.secondary, flex: "none" }}>
+      {!DESK && (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 14px", alignItems: "center", fontSize: 13, color: theme.text.secondary, flex: "none" }}>
         {(mode === "eff" ? EFF_LEVELS : mode === "km" ? KM_LEVELS : TOD_BINS).map((b) => (
           <span key={b.label} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <span style={{ width: 14, height: 14, borderRadius: 4, background: dark ? b.bgD : b.bg, display: "inline-block" }} />
             {b.label}
           </span>
         ))}
-        <span style={{ color: theme.text.tertiary }}>{mode === "eff" ? "kWh/100 km per drive · grey < 1 km · weekends tinted" : mode === "km" ? "km per drive · weekends tinted" : "min per drive · weekends tinted"}</span>
       </div>
+      )}
       {DESK && tip && <HoverTip x={tip.x} y={tip.y} boxW={w} boxH={panelH || 400} lines={tip.lines} />}
     </div>
   );
@@ -1528,20 +1545,8 @@ function weekStats(w: Week): Stat[] {
 }
 function periodStats(r: Rng): Stat[] {
   const st = (l: string) => STATS.find((x) => x.label === l);
-  const tl = (l: string) => TILES.find((x) => x.label === l);
   const rest = ["Peak power", "0–50 km/h", "Battery temp", "Sleep drain", "Charge efficiency", "Gear time", "Night wake-ups", "Doors opened"]
     .map((l) => st(l)).filter((x): x is Stat => !!x);
-  if (r === "max") {
-    const pairs: Stat[] = [
-      st("Top speed") ?? { label: "Top speed", value: "–", note: "" },
-      st("Harsh events") ? { ...st("Harsh events")!, label: "Harsh accel / brake" } : { label: "Harsh accel / brake", value: "–", note: "" },
-      st("Trips") ?? { label: "Trips", value: "–", note: "" },
-      { label: "Regen share", value: tl("Regen share")?.value ?? "–", note: tl("Regen share")?.note ?? "" },
-      { label: "Real full range", value: tl("Real full range")?.value ?? "–", note: "vs 520 km WLTP" },
-      { label: "Charges", value: `${DATA.CHARGES.length} · ${Math.round(WEEKS.reduce((a, x) => a + x.kwhBilled, 0))} kWh`, note: "overall" },
-    ];
-    return [...pairs, ...rest];
-  }
   const p = periodOf(r);
   return [
     { label: "Top speed", value: `${n1(p.topKmh)} km/h`, note: p.topAt ?? p.label },
@@ -1970,8 +1975,10 @@ function StylePanel() {
       </div>
   );
   if (DESK) {
+    // 1200+ CSS (1440, 1080, 1080-at-scale) = scatter left / 2×2 right, matching Mac 1440
+    const split = typeof window !== "undefined" ? window.innerWidth >= 1200 : !NARROW;
     const tile = (t: (typeof tiles)[number]) => (
-      <div key={t.label} style={{ borderRadius: 12, padding: NARROW ? "6px 8px" : "8px 10px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, minWidth: 0, minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
+      <div key={t.label} style={{ borderRadius: 12, padding: split ? "8px 10px" : "6px 8px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, minWidth: 0, minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, lineHeight: "16px", whiteSpace: "nowrap" }}>{t.label}</span>
         <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "nowrap" }}><span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px", whiteSpace: "nowrap" }}>{t.value}</span><Delta d={t.delta} /></span>
         <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", overflow: "hidden" }}>{t.note}</span>
@@ -1980,9 +1987,9 @@ function StylePanel() {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, height: "100%", minHeight: 0, flex: 1 }}>
         <HeadRow title="Driving style" />
-        <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: NARROW ? "column" : "row", gap: NARROW ? 10 : 16, padding: "0 4px 4px 0", alignItems: "stretch" }}>
-          <div style={{ flex: NARROW ? "1 1 0" : "6 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>{chartEl}</div>
-          <div style={{ flex: NARROW ? "none" : "4 1 0", alignSelf: "stretch", display: "grid", gridTemplateColumns: NARROW ? "repeat(4, minmax(0, 1fr))" : "minmax(0, 1fr) minmax(0, 1fr)", gridTemplateRows: NARROW ? "auto" : "minmax(0, 1fr) minmax(0, 1fr)", alignItems: "stretch", justifyItems: "stretch", gap: NARROW ? 8 : 12, minWidth: 0, minHeight: 0, padding: NARROW ? 0 : "8px 8px 8px 4px", boxSizing: "border-box" }}>
+        <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: split ? "row" : "column", gap: split ? 16 : 10, padding: "0 4px 4px 0", alignItems: "stretch" }}>
+          <div style={{ flex: split ? "6 1 0" : "1 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>{chartEl}</div>
+          <div style={{ flex: split ? "4 1 0" : "none", alignSelf: "stretch", display: "grid", gridTemplateColumns: split ? "minmax(0, 1fr) minmax(0, 1fr)" : "repeat(4, minmax(0, 1fr))", gridTemplateRows: split ? "minmax(0, 1fr) minmax(0, 1fr)" : "auto", alignItems: "stretch", justifyItems: "stretch", gap: split ? 12 : 8, minWidth: 0, minHeight: 0, padding: split ? "8px 8px 8px 4px" : 0, boxSizing: "border-box" }}>
             {tiles.map(tile)}
           </div>
         </div>
