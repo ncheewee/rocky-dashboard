@@ -360,15 +360,17 @@ function Tiles() {
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: DESK ? 10 : 12 }}>
         {tiles.map((t, i) => DESK ? (
           <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: SHORT ? "5px 8px 6px" : "7px 10px 8px", display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: NARROW ? "nowrap" : "wrap" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
               <div style={{ width: 24, height: 24, borderRadius: 7, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Icon name={t.icon} />
               </div>
               <span style={{ fontSize: 22, fontWeight: 700, lineHeight: "26px", color: theme.text.primary, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>{t.value}</span>
               {t.unit && <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, whiteSpace: "nowrap" }}>{t.unit}</span>}
-              <Delta d={t.delta} />
             </div>
-            <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", whiteSpace: NARROW ? "nowrap" : undefined, overflow: NARROW ? "hidden" : undefined, textOverflow: NARROW ? "ellipsis" : undefined }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+              <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
+              <span style={{ flexShrink: 0, marginLeft: "auto" }}><Delta d={t.delta} /></span>
+            </div>
             {spark && t.spark && <Spark pts={t.spark} color={t.color} />}
             {tip === i && (
               <div role="tooltip" style={{ position: "absolute", top: "100%", [i >= 6 ? "right" : "left"]: 0, marginTop: 6, zIndex: 9, minWidth: "100%", background: theme.bg.elevated, color: theme.text.primary, border: `1px solid ${theme.border.default}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: "18px", whiteSpace: "nowrap", boxShadow: isDarkTheme(theme) ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(20,20,20,0.16)" }}>
@@ -485,10 +487,10 @@ function SohPanel() {
   const dv = theme.dataviz;
   const hc = dv.categorical[0];
   const risk = "#E0453A";
-  // Last 3 months (a trailing ~100-day window, at least the first 3 months after delivery) / 10 years with the warranty line
-  const [view, setView] = useState<"10y" | "zoom">("zoom");
+  // Last month / last 1 year (tight Y) / max = 10-year warranty window
+  const [view, setView] = useState<"month" | "year" | "max">("month");
   const [tip, setTip] = useState<number | null>(null);
-  const zoom = view === "zoom";
+  const full = view === "max";
   const { ref, w, h } = useWidth();
   const narrow = w < 560;
   const H = DESK ? Math.max(1, h) : narrow ? 280 : 330;
@@ -496,14 +498,14 @@ function SohPanel() {
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const t0 = utc(DELIVERY), t1 = utc(WARRANTY_END), t8 = utc(WARRANTY_Y8);
   const D = 86400000;
-  const zEnd = Math.max(utc(TODAY), t0 + 90 * D) + 10 * D;
-  const xMin = zoom ? zEnd - 100 * D : t0;
-  const xMax = zoom ? zEnd : t1;
-  const yMin = zoom ? 95 : 50, yMax = 108;
+  const spanDays = view === "month" ? 30 : view === "year" ? 365 : 0;
+  const xMin = full ? t0 : Math.max(t0, utc(TODAY) - (spanDays - 1) * D);
+  const xMax = full ? t1 : utc(TODAY) + 4 * D;
+  const yMin = full ? 50 : 95, yMax = 108;
   const x = (t: number) => L + ((t - xMin) / (xMax - xMin)) * pw;
   const y = (v: number) => T + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
   const warr = (t: number) => (t <= t8 ? 100 - (30 * (t - t0)) / (t8 - t0) : 70 - (8 * (t - t8)) / (t1 - t8));
-  const yTicks = (zoom ? [100, 95, 105] : [62, 70, 100, 50, 90, 80])
+  const yTicks = (full ? [62, 70, 100, 50, 90, 80] : [100, 95, 105])
     .reduce<number[]>((a, v) => (a.every((u) => Math.abs(((u - v) / (yMax - yMin)) * ph) >= 16) ? [...a, v] : a), []);
   const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const monthTicks: { t: number; label: string }[] = [];
@@ -511,9 +513,24 @@ function SohPanel() {
     const m0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
     if (m0 >= xMin + 5 * D) monthTicks.push({ t: m0, label: narrow || d.getUTCMonth() !== 0 ? MN[d.getUTCMonth()] ?? "" : `Jan ${d.getUTCFullYear()}` });
   }
-  const xTicks = zoom
+  const dayTicks = (() => {
+    const out: { t: number; label: string }[] = [];
+    const step = (pw < 420 ? 10 : 5) * D;
+    for (let t = xMin; t <= xMax; t += step) {
+      const d = new Date(t);
+      out.push({ t, label: `${d.getUTCDate()} ${MN[d.getUTCMonth()] ?? ""}` });
+    }
+    return out;
+  })();
+  const xTicksRaw = full
+    ? (narrow ? [2026, 2031, 2036] : [2026, 2028, 2030, 2032, 2034, 2036]).map((yr) => ({ t: utc(`${yr}-11-10`), label: narrow ? `${yr}` : `Nov ${yr}` }))
+    : view === "year" && xMax - xMin >= 90 * D
     ? monthTicks
-    : (narrow ? [2026, 2031, 2036] : [2026, 2028, 2030, 2032, 2034, 2036]).map((yr) => ({ t: utc(`${yr}-11-10`), label: narrow ? `${yr}` : `Nov ${yr}` }));
+    : dayTicks;
+  const xTicks = xTicksRaw.reduce<{ t: number; label: string }[]>((a, k) => {
+    const prev = a[a.length - 1];
+    return !prev || Math.abs(x(k.t) - x(prev.t)) >= 52 ? [...a, k] : a;
+  }, []);
   const wa = Math.max(xMin, t0);
   const pts = SOH.map((p) => ({ x: x(utc(p.date)), y: y(p.rel), hi: y(p.hi), lo: y(p.lo) }));
   // ±1.5 pt uncertainty band (displayed SOC is whole %)
@@ -524,32 +541,22 @@ function SohPanel() {
   const last = SOH[li];
   const pill = last ? `${last.rel}%` : "";
   const pillW = pill.length * 8.4 + 18;
-  const pillRight = l ? l.x + 16 + pillW < w - R : true;
   const sub = last && !narrow ? `${last.pctNew}% of new` : "";
+  const subW = sub ? sub.length * 7.2 : 0;
+  const pillRight = l ? l.x + 14 + pillW + (sub ? 8 + subW : 0) < w - R : true;
   const wx0 = x(wa), wx1 = x(xMax), wy0 = y(warr(wa)), wy1 = y(warr(xMax));
-  const w8 = !zoom ? { x: x(t8), y: y(70) } : null;
+  const w8 = full ? { x: x(t8), y: y(70) } : null;
   const wd = w8 ? `M${wx0},${wy0} L${w8.x},${w8.y} L${wx1},${wy1}` : `M${wx0},${wy0} L${wx1},${wy1}`;
-  const sohLegend = [
-    { kind: "dot" as const, color: hc, label: `Health (${SOH_RATED_KWH} kWh rated = 100%)` },
-    { kind: "band" as const, color: hc, label: "±1.5 pt" },
-    { kind: "dash" as const, color: dv.other, label: "Warranty 70% at yr 8 · 62% at yr 10" },
-  ];
   const sohPills = (
-    <Pills<"10y" | "zoom"> options={[{ value: "zoom", label: "Last 3 months" }, { value: "10y", label: "10 years" }]} value={view} onChange={(v: "10y" | "zoom") => setView(v)} />
+    <Pills<"month" | "year" | "max"> options={[{ value: "month", label: "Last month" }, { value: "year", label: "Last 1 year" }, { value: "max", label: "Max" }]} value={view} onChange={(v: "month" | "year" | "max") => setView(v)} />
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
-        <HeadRow title="Battery health vs warranty">
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-            {sohPills}
-            <ChartLegend items={sohLegend.slice(1)} />
-          </div>
-        </HeadRow>
+        <HeadRow title="Battery health">{sohPills}</HeadRow>
       ) : (
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between", flex: "none" }}>
         {sohPills}
-        <ChartLegend items={sohLegend} />
       </div>
       )}
       <div ref={ref} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
@@ -566,8 +573,8 @@ function SohPanel() {
                 <stop offset="100%" stopColor={dv.other} stopOpacity={0} />
               </linearGradient>
             </defs>
-            {!zoom && <rect x={L} y={y(62)} width={w - R - L} height={y(yMin) - y(62)} fill="url(#sohRisk)" />}
-            {!zoom && <path d={`${wd} L${wx1},${y(62)} L${wx0},${y(62)} Z`} fill="url(#sohWarr)" />}
+            {full && <rect x={L} y={y(62)} width={w - R - L} height={y(yMin) - y(62)} fill="url(#sohRisk)" />}
+            {full && <path d={`${wd} L${wx1},${y(62)} L${wx0},${y(62)} Z`} fill="url(#sohWarr)" />}
             {yTicks.map((v) => (
               <g key={v}>
                 <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke={v === 62 ? risk : theme.border.subtle} strokeOpacity={v === 62 ? 0.5 : 1} strokeDasharray={v === 62 ? "2 4" : undefined} />
@@ -575,14 +582,14 @@ function SohPanel() {
               </g>
             ))}
             {xTicks.map((k, i) => (
-              <text key={k.label} x={x(k.t)} y={H - B + 26} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 && !zoom ? "end" : "middle"} fontSize={FS} fill={theme.text.tertiary}>{k.label}</text>
+              <text key={k.t} x={x(k.t)} y={H - B + 26} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 && full ? "end" : "middle"} fontSize={FS} fill={theme.text.tertiary}>{k.label}</text>
             ))}
-            {zoom && <line x1={x(t0)} x2={x(t0)} y1={T} y2={T + ph} stroke={theme.border.default} strokeDasharray="2 4" />}
+            {!full && t0 > xMin + D && t0 <= xMax && <line x1={x(t0)} x2={x(t0)} y1={T} y2={T + ph} stroke={theme.border.default} strokeDasharray="2 4" />}
             <path d={wd} fill="none" stroke={dv.other} strokeWidth={2} strokeDasharray="7 6" strokeLinecap="round" />
             {w8 && <circle cx={w8.x} cy={w8.y} r={4} fill={dv.other} />}
             {w8 && <circle cx={wx1} cy={wy1} r={4} fill={dv.other} />}
             {w8 && <text x={w8.x - 10} y={w8.y + 16} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "70% by 2034" : "70% by Nov 2034"}</text>}
-            {!zoom && <text x={w - R} y={y(62) + 22} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "62% by 2036" : "62% by Nov 2036"}</text>}
+            {full && <text x={w - R} y={y(62) + 22} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "62% by 2036" : "62% by Nov 2036"}</text>}
             {band && <path d={band} fill={hc} fillOpacity={0.16} stroke="none" />}
             {pts.length > 1 && <path d={smoothPath(pts)} fill="none" stroke={hc} strokeWidth={2.5} strokeLinecap="round" />}
             {pts.map((p, i) => (
@@ -594,15 +601,16 @@ function SohPanel() {
             {l && last && (() => {
               const chipH = 24;
               const chipY = Math.max(T + 2, Math.min(l.y - chipH / 2, T + ph - chipH - 2));
-              const chipX = pillRight ? l.x + 14 : l.x - 14 - pillW;
+              const chipX = pillRight ? l.x + 14 : Math.max(L, l.x - 14 - pillW);
               const tx = chipX + pillW / 2;
               const ty = chipY + 17;
               const subX = pillRight ? chipX + pillW + 8 : chipX - 8;
+              const showSub = !!sub && (pillRight ? subX + subW <= w - R : subX - subW >= L);
               return (
               <g>
                 <rect x={chipX} y={chipY} width={pillW} height={chipH} rx={12} fill={hc} />
                 <text x={tx} y={ty} textAnchor="middle" fontSize={14} fontWeight={700} fill="#FFFFFF">{pill}</text>
-                {sub && <text x={subX} y={ty} textAnchor={pillRight ? "start" : "end"} fontSize={13} fill={theme.text.secondary}>{sub}</text>}
+                {showSub && <text x={subX} y={ty} textAnchor={pillRight ? "start" : "end"} fontSize={13} fill={theme.text.secondary}>{sub}</text>}
               </g>
               );
             })()}
@@ -763,7 +771,7 @@ function SocChart() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
-        <HeadRow title="Battery charge over time">
+        <HeadRow title="Charge & Discharge">
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
             {rngPills}
             <ChartLegend items={socLegend} cols={4} align="end" />
@@ -778,7 +786,7 @@ function SocChart() {
       <div ref={ref} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery charge over time">
-            {[0, 25, 50, 75, 100].map((v) => (
+            {(DESK ? [0, 50, 100] : [0, 25, 50, 75, 100]).map((v) => (
               <g key={v}>
                 <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke={theme.border.subtle} />
                 <text x={L - 8} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`${v}%`}</text>
@@ -1786,8 +1794,8 @@ function StylePanel() {
 
 
 // ---- screen 1 top row: Last week / Last month / Max (panel chips) ----
-// Distance & Energy: per-day clusters of km (left axis) and kWh USED driving (right axis, XPENG, not kWh charged),
-// with kWh/100 km as a line + dots in a top band on a tight data range. Daily bars; weeks only if a day would be < 16 px wide.
+// Distance & Energy: per-day clusters of km (left axis) and kWh USED driving (bars, XPENG, not kWh charged),
+// efficiency line overlays the bars on the right axis (tight kWh/100 km range). Daily bars; weeks only if a day would be < 16 px wide.
 type DRow = { label: string; km: number | null; used: number | null; eff: number | null; partial?: boolean };
 function rangeDays(r: Rng): Day[] { const [f, t] = rngDates(r); return DATA.DAILY.filter((d) => d.date >= f && d.date <= t); }
 function tightAxis(vals: number[]): [number, number] {
@@ -1810,7 +1818,7 @@ function ComboPanel() {
   const narrow = w < 560;
   const days = rangeDays(rng);
   const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const L = 44, R = 46, T = 22, B = 30;
+  const L = 44, R = 46, T = DESK ? 10 : 16, B = 30;
   const pw = Math.max(10, w - L - R);
   const weekly = days.length > 0 && pw / days.length < 16;
   const dayRow = (d: Day): DRow => {
@@ -1827,24 +1835,20 @@ function ComboPanel() {
     : days.map(dayRow);
   const H = DESK ? Math.max(1, h) : narrow ? 300 : 340;
   const ph = H - T - B, base = T + ph;
-  const lineH = ph * 0.27, barH = ph * 0.56;                 // line band on top, bars below; they never overlap
   const [eMin, eMax] = tightAxis(rows.map((r) => r.eff).filter((v): v is number => v != null));
   const kmMax = niceCeil(Math.max(1, ...rows.map((r) => r.km ?? 0)) * 1.08);
   const kwhMax = niceCeil(Math.max(1, ...rows.map((r) => r.used ?? 0)) * 1.08);
   const bw = pw / Math.max(1, rows.length);
   const barW = Math.max(3, Math.min(bw * 0.34, 34));
   const cx = (i: number) => L + (i + 0.5) * bw;
-  const yk = (v: number) => base - (v / kmMax) * barH, yu = (v: number) => base - (v / kwhMax) * barH;
-  const ye = (v: number) => T + lineH - ((v - eMin) / Math.max(0.1, eMax - eMin)) * lineH;
-  const kmSum = rows.reduce((a, r) => a + (r.km ?? 0), 0), usedSum = rows.reduce((a, r) => a + (r.used ?? 0), 0);
-  const avg = kmSum >= 1 ? Math.round((usedSum / kmSum) * 1000) / 10 : null;
+  const yk = (v: number) => base - (v / kmMax) * ph, yu = (v: number) => base - (v / kwhMax) * ph;
+  const ye = (v: number) => base - ((v - eMin) / Math.max(0.1, eMax - eMin)) * ph;
   const pts = rows.map((r, i) => (r.eff == null ? null : { x: cx(i), y: ye(r.eff), v: r.eff, partial: !!r.partial })).filter((q): q is { x: number; y: number; v: number; partial: boolean } => q !== null);
-  const showVals = bw >= 40, every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
+  const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
   const legend = [
-    { kind: "bar" as const, color: c[0], label: `km · ${Math.round(kmSum)}` },
-    { kind: "bar" as const, color: c[1], label: `kWh used · ${fmt1(usedSum)}` },
+    { kind: "bar" as const, color: c[0], label: "km" },
+    { kind: "bar" as const, color: c[1], label: "kWh used" },
     { kind: "line" as const, color: effC, label: "kWh/100 km" },
-    ...(avg != null ? [{ kind: "dash" as const, color: theme.text.tertiary, label: `avg ${avg}` }] : []),
     ...(rows.some((r) => r.partial) ? [{ kind: "bar" as const, color: c[0] + "59", label: "partial week" }] : []),
   ];
   const pills = <RangePills v={rng} set={setRng} />;
@@ -1860,40 +1864,34 @@ function ComboPanel() {
       <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Distance, energy used and efficiency per day">
+            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
+              <g key={`k${f}`}>
+                <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
+                <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
+              </g>
+            ))}
             {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => {
               const v = eMin + (eMax - eMin) * f;
               return (
                 <g key={`e${f}`}>
-                  <line x1={L} x2={w - R} y1={ye(v)} y2={ye(v)} stroke={theme.border.subtle} strokeDasharray="2 4" />
-                  <text x={L - 8} y={ye(v) + 5} textAnchor="end" fontSize={FS} fill={effC}>{fmt1(v)}</text>
+                  <text x={w - R + 8} y={ye(v) + 5} textAnchor="start" fontSize={FS} fill={effC}>{fmt1(v)}</text>
                 </g>
               );
             })}
-            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
-              <g key={`k${f}`}>
-                <line x1={L} x2={w - R} y1={base - f * barH} y2={base - f * barH} stroke={theme.border.subtle} />
-                <text x={L - 8} y={base - f * barH + 5} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
-                <text x={w - R + 8} y={base - f * barH + 5} textAnchor="start" fontSize={FS} fill={c[1]}>{fmt1(kwhMax * f)}</text>
-              </g>
-            ))}
             {rows.map((r, i) => {
               const kx = cx(i) - barW - 1, ux = cx(i) + 1;
               return (
                 <g key={`${r.label}-${i}`} opacity={r.partial ? 0.35 : 1}>
                   {r.km != null && r.km > 0 && <rect x={kx} y={yk(r.km)} width={barW} height={base - yk(r.km)} rx={3} fill={c[0]} />}
                   {r.used != null && r.used > 0 && <rect x={ux} y={yu(r.used)} width={barW} height={base - yu(r.used)} rx={3} fill={c[1]} />}
-                  {showVals && r.km != null && r.km > 0 && <text x={kx + barW / 2} y={yk(r.km) - 5} textAnchor="middle" fontSize={13} fontWeight={600} fill={theme.text.secondary}>{Math.round(r.km)}</text>}
-                  {showVals && r.used != null && r.used > 0 && <text x={ux + barW / 2} y={yu(r.used) - 5} textAnchor="middle" fontSize={13} fontWeight={600} fill={theme.text.secondary}>{fmt1(r.used)}</text>}
                   {(rows.length - 1 - i) % every === 0 && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
                 </g>
               );
             })}
-            {avg != null && <line x1={L} x2={w - R} y1={ye(avg)} y2={ye(avg)} stroke={theme.text.tertiary} strokeWidth={1.5} strokeDasharray="5 4" />}
             {pts.length > 1 && <polyline points={pts.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" stroke={effC} strokeWidth={2.5} strokeLinejoin="round" />}
             {pts.map((q, i) => (
               <g key={`p${i}`}>
                 <circle cx={q.x} cy={q.y} r={4.5} fill={q.partial ? theme.bg.base : effC} stroke={q.partial ? effC : theme.bg.base} strokeWidth={2} />
-                {showVals && <text x={q.x} y={q.y - 10} textAnchor="middle" fontSize={13} fontWeight={700} fill={effC}>{q.v}</text>}
               </g>
             ))}
           </svg>
@@ -1917,7 +1915,6 @@ function SpendChart() {
     const dt = new Date(utc(d.date));
     return { label: rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : `${dt.getUTCDate()}`, v: d.cost + d.costEst, est: d.costEst > 0 };
   });
-  const total = rows.reduce((a, r) => a + r.v, 0), n = rows.filter((r) => r.v > 0).length;
   const H = DESK ? Math.max(1, h) : narrow ? 240 : 280;
   const L = 52, R = 12, T = 24, B = 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B, base = T + ph;
@@ -1927,19 +1924,16 @@ function SpendChart() {
   const cx = (i: number) => L + (i + 0.5) * bw;
   const y = (v: number) => base - (v / yMax) * ph;
   const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
-  const legend = [
-    { kind: "bar" as const, color: costC, label: `S$ charged · S$${total.toFixed(2)} · ${n} charge${n === 1 ? "" : "s"}` },
-    ...(rows.some((r) => r.est) ? [{ kind: "box" as const, color: costC, label: "pending receipt" }] : []),
-  ];
+  const pending = rows.some((r) => r.est);
   const pills = <RangePills v={rng} set={setRng} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
         <HeadRow title="Charging spend">
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>{pills}<ChartLegend items={legend} /></div>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>{pills}{pending && <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} />}</div>
         </HeadRow>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}<ChartLegend items={legend} /></div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}{pending && <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} />}</div>
       )}
       <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
         {w > 0 && (!DESK || h > 0) && (
@@ -1988,8 +1982,8 @@ export default function Dashboard() {
   const S = {
     combo: <Section key="combo" heading="Distance & Energy"><ComboPanel /></Section>,
     eff: <Section key="eff" heading="Charging spend"><SpendChart /></Section>,
-    soh: <Section key="soh" heading="Battery health vs warranty"><SohPanel /></Section>,
-    soc: <Section key="soc" heading="Battery charge over time"><SocChart /></Section>,
+    soh: <Section key="soh" heading="Battery health"><SohPanel /></Section>,
+    soc: <Section key="soc" heading="Charge & Discharge"><SocChart /></Section>,
     heat: <Section key="heat" heading="Driving Heatmap"><DriveHeatmap /></Section>,
     trips: <Section key="trips" heading="Trips"><TripList /></Section>,
     rest: <Section key="rest" heading="Resting with aircon"><RestPanel /></Section>,
