@@ -28,6 +28,7 @@ Charging sessions (swipe cards) · Battery health vs warranty · Daily distance 
 Driving style · Efficiency by speed · Trips · Driving and car stats · Insights.
 
 **Desktop (≥ 1024 px):** five full-viewport windows that snap (`scroll-snap-type: y mandatory`, `scroll-snap-stop: always`). The reader cannot rest between windows. Phone layout is unchanged. Every segment uses the same 1 px framed card as the window-1 charts.
+The composition lives on a centred stage (`min(100%, 1920px)` × `min(100dvh, 1000px)`) so Mac, PC and large monitors keep the same density. Below 1400 px wide: 4×2 tiles, one charging card with a neighbour peeking, driving-style tiles in a row under the scatter, tyre sparklines hidden. At 1400 px and up: 8 tiles in one row, two charging cards. Short viewports (≤ 860 px / ≤ 760 px) shrink heading, gap and card padding via CSS variables (never under 13 px) and drop the charging map so stats stay whole. Words do not letter-break.
 - Window 1: “Updated as of” top left, light/dark toggle top right; 8 tiles in one row (desktop hover on a tile shows a short next-level chip); four equal framed charts filling the rest (Distance/energy/cost · Battery charge | Battery health · Driving style). Chart SVG height is the leftover flex space so x-axes stay visible. Filter chips sit top-right of the heading, above the legend. Daily cost labels stay horizontal above the dot. Hovering a battery-health or driving-style point shows a short detail chip (distance/cost has none). Battery-charge legend is a 2-column block on the heading row (not over the line). Battery health has no in-panel legend (view chips only); desktop defaults to First 3 months, with that chip to the left of 10 years; the current-health chip stays fully inside the plot. Driving style: scatter left 60% with short axis labels only (m/s² and % ticks); four figures in a 2×2 on the right 40%, inset from the card edges, short labels so all three lines stay visible. Daily kWh/S$ are MNL receipt billed (wall), not pack-ingested; a receipt after the XPENG export still gets a kWh bar and S$ point (km dashed). The Spent tile is the same billed total.
 - Window 2: heatmap left 40% (fits the pane, no up/down scroll, week swipe is left/right); Efficiency / Distance / Minutes chips sit on the heading row so the hour axis can grow. Hovering a drive block shows a short detail chip; desktop has no selected-drive line under the week label and no numbers on the blocks. Right 60% split into Daily distance (top) and Efficiency by speed (bottom). Daily-distance day number is muted; km is larger and heavier, same row at the top of the cell. Speed bands (desktop): one row per range — label inside the bar, kWh/100 km on each row, then % of km / % of min to the right.
 - Window 3: charging sessions 50% left (swipe cards stretch to the pane height, neighbours peek; kW axis on the right of the profile; desktop shows the receipt site name as a chip plus an approximate neighbourhood map **under** the kW curve, full card width, cropped not stretched, town and major-road labels, no pin; stats block centred with equal inset) · tyre pressure 50% right (legend centred under the car; no placard line; per-corner cold-bar sparkline outside the numbers, with a date x-axis).
@@ -39,7 +40,7 @@ Driving style · Efficiency by speed · Trips · Driving and car stats · Insigh
 - **Battery charge over time:** Y 0–108%. Legend Charging / Driving / Parked (awake) / Asleep (no data, faint dotted).
   Weekends tinted purple (`#6C3FA0` light ink / `#C9A7F5` dark). Desktop: 2-column legend on the heading row, not over the plot.
 - **One page, no page-wide selector** (panel-local chips only). Tiles: last week's value + WoW delta (green better / red worse for kWh/100 km, S$/100 km, harsh per 100 km; grey for km, drives, drive time, spend, health in pts) + weekly sparkline (partial weeks hollow).
-  Desktop screens (1920x950): 1 tiles + [Distance & Energy | Charging spend] (both Last week/Last month/Max) / [Battery health (Last 3 months/10 years) | Battery charge over time (Last week/Last month/Max)];
+  Desktop screens (stage 1920×1000, fluid down to 1024): 1 tiles + [Distance & Energy | Charging spend] (both Last week/Last month/Max) / [Battery health (Last 3 months/10 years) | Battery charge over time (Last week/Last month/Max)];
   2 heatmap | [daily distance / efficiency by speed] and 4 aircon rests | trips (Latest/Longest chips) are kept exactly as live on main before PR #14;
   3 tyres (40%, full height) | [charging sessions (two cards side by side filling the panel, latest first, swipe/arrows for older; stats in 4 columns) / driving style]; 5 stats (last week vs overall) + insights. Each panel appears once.
   Phone: the same order stacked.
@@ -69,5 +70,9 @@ the "0" calendar legend swatch uses `bg.subtle`. Change these deliberately, not 
 
 ## Verify before a UI PR
 
-`npm run build && npm run preview` (http://localhost:4173/rocky-dashboard/), then check at 412×915 (light + dark, full page) and 1920×950 (light + dark):
-no horizontal scroll, min font ≥ 13 px, five snap windows on desktop (wheel/trackpad lands on a window, not between them), phone still a single scrolling column.
+`npm run build && npm run preview` (http://localhost:4173/rocky-dashboard/), then check:
+
+- Phone 412×915 (light + dark, full page): single scrolling column, no `.rk-win`.
+- Desktop light + dark, five snap windows, no inner vertical scroll, min font ≥ 13 px, no letter-broken labels: **1024×768** (compact 4×2 tiles), **1440×900**, **1920×1080** (canonical), **2560×1440** (stage centred, same density as 1920).
+
+Wheel/trackpad lands on a window, not between them. Phone layout stays a single column.

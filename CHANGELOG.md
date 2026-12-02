@@ -2,6 +2,9 @@
 
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
+## 2026-12-02
+- [grok] Desktop windows keep one composition across Mac/PC/monitors: centred 1920×1000 stage, 4×2 tiles under 1400 px, compact chrome on short screens, charging map always under the kW curve. Phone unchanged.
+
 ## 2026-11-30
 - [mechanic] Screen 1 top row: Distance & Energy = daily km + kWh used clusters with efficiency line; Charging spend = S$ charged per day; both Last week / Last month / Max (DAILY[].kwhUsed added)
 - [mechanic] Screen 3: two charging cards side by side (latest first); driving style tiles show last week + WoW
