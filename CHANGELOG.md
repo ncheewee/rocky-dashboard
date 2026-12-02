@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-02
+- [grok] Window 1: efficiency overlays Distance & Energy on the right axis; Charge & Discharge / Battery health titles; health chips Last month / Last 1 year / Max; spend legend dropped; tile WoW stays on one line.
 - [grok] Desktop windows keep one composition across Mac/PC/monitors: centred 1920×1000 stage, 4×2 tiles under 1400 px, compact chrome on short screens, charging map always under the kW curve. Phone unchanged.
 
 ## 2026-11-30
