@@ -46,7 +46,7 @@ export function Page({ title, width = "wide", children }: { title: string; width
   const theme = useGrokTheme();
   const blocks = Children.toArray(children);
   return (
-    <div aria-label={title} style={{ ...(width === "full" ? { width: "100%" } : { maxWidth: 1280, margin: "0 auto" }), fontFamily: theme.font.family, color: theme.text.primary, overflowWrap: "anywhere" }}>
+    <div aria-label={title} style={{ ...(width === "full" ? { width: "100%" } : { maxWidth: 1280, margin: "0 auto" }), fontFamily: theme.font.family, color: theme.text.primary, overflowWrap: "break-word" }}>
       {blocks.map((b, i) => <div key={i} style={{ marginTop: i === 0 ? 0 : 64 }}>{b}</div>)}
     </div>
   );
@@ -60,8 +60,8 @@ export function Section({ heading, children, fill = false }: { heading?: string;
   const theme = useGrokTheme();
   return (
     <section id={heading ? slug(heading) : undefined} style={fill ? { display: "flex", flexDirection: "column", height: "100%", minHeight: 0 } : undefined}>
-      {heading && <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: 24, lineHeight: "30px", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary }}>{heading}</h2>}
-      <div style={{ marginTop: heading ? 16 : 0, ...(fill ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : {}) }}>{children}</div>
+      {heading && <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: fill ? "var(--rk-h, 24px)" : 24, lineHeight: fill ? "var(--rk-hlh, 30px)" : "30px", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary }}>{heading}</h2>}
+      <div style={{ marginTop: heading ? (fill ? "var(--rk-hg, 16px)" : 16) : 0, ...(fill ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" } : {}) }}>{children}</div>
     </section>
   );
 }

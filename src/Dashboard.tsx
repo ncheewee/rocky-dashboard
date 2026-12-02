@@ -29,17 +29,20 @@ const PREV_WK: Week | undefined = LAST_WK ? [...FULL_WEEKS].reverse().find((w) =
 const ACCENTS = ["#2F80ED", "#27AE60", "#F2994A", "#9B51E0", "#EB5757", "#00A3B4", "#D4A20B", "#6C5CE7"];
 const FS = 14;
 
-// Desktop layout switch (23 Nov): set by App from the frame width each render; phones (< 1024 px) keep the original single-column layout untouched
+// Desktop layout switch (23 Nov): set by App from the frame size each render; phones (< 1024 px) keep the original single-column layout untouched
+// NARROW = laptop/small-desktop width (4×2 tiles, one charging card). SHORT = short viewport (hide sparks, tighter chrome).
 let DESK = false;
-const vpSize = (): number => typeof window === "undefined" ? 0 : window.innerWidth;
-function useViewportW(): number {
-  const [vw, setVw] = useState<number>(vpSize);
+let NARROW = false;
+let SHORT = false;
+const vpSize = (): { w: number; h: number } => typeof window === "undefined" ? { w: 0, h: 0 } : { w: window.innerWidth, h: window.innerHeight };
+function useViewport(): { w: number; h: number } {
+  const [s, setS] = useState(vpSize);
   useEffect(() => {
-    const f = () => setVw(vpSize());
+    const f = () => setS(vpSize());
     window.addEventListener("resize", f);
     return () => window.removeEventListener("resize", f);
   }, []);
-  return vw;
+  return s;
 }
 
 function isDarkTheme(theme: { bg: { base: string } }): boolean {
@@ -348,24 +351,25 @@ function Spark({ pts, color }: { pts: { v: number | null; partial: boolean }[]; 
 function Tiles() {
   const theme = useGrokTheme();
   const { ref, w } = useWidth();
-  const cols = DESK ? 8 : w > 0 && w < 600 ? 2 : 4;
+  const cols = DESK ? (NARROW ? 4 : 8) : w > 0 && w < 600 ? 2 : 4;
+  const spark = DESK && !(NARROW || SHORT);
   const [tip, setTip] = useState<number | null>(null);
   const tiles: TileV[] = LAST_WK ? weekTiles() : allTiles();
   return (
     <div ref={ref} style={{ minWidth: 0, flexShrink: DESK ? 0 : undefined }}>
       <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: DESK ? 10 : 12 }}>
         {tiles.map((t, i) => DESK ? (
-          <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: "7px 10px 8px", display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap" }}>
+          <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: SHORT ? "5px 8px 6px" : "7px 10px 8px", display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: NARROW ? "nowrap" : "wrap" }}>
               <div style={{ width: 24, height: 24, borderRadius: 7, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Icon name={t.icon} />
               </div>
-              <span style={{ fontSize: 22, fontWeight: 700, lineHeight: "26px", color: theme.text.primary, letterSpacing: "-0.01em" }}>{t.value}</span>
-              {t.unit && <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{t.unit}</span>}
+              <span style={{ fontSize: 22, fontWeight: 700, lineHeight: "26px", color: theme.text.primary, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>{t.value}</span>
+              {t.unit && <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, whiteSpace: "nowrap" }}>{t.unit}</span>}
               <Delta d={t.delta} />
             </div>
-            <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px" }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
-            {t.spark && <Spark pts={t.spark} color={t.color} />}
+            <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", whiteSpace: NARROW ? "nowrap" : undefined, overflow: NARROW ? "hidden" : undefined, textOverflow: NARROW ? "ellipsis" : undefined }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
+            {spark && t.spark && <Spark pts={t.spark} color={t.color} />}
             {tip === i && (
               <div role="tooltip" style={{ position: "absolute", top: "100%", [i >= 6 ? "right" : "left"]: 0, marginTop: 6, zIndex: 9, minWidth: "100%", background: theme.bg.elevated, color: theme.text.primary, border: `1px solid ${theme.border.default}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: "18px", whiteSpace: "nowrap", boxShadow: isDarkTheme(theme) ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(20,20,20,0.16)" }}>
                 {(t.detail ?? tileDetail(t)).filter(Boolean).map((ln, k) => (
@@ -421,7 +425,7 @@ function HeadRow({ title, children }: { title: string; children?: ReactNode }) {
   const theme = useGrokTheme();
   return (
     <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap", flex: "none", minWidth: 0 }}>
-      <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: 24, lineHeight: "30px", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary }}>{title}</h2>
+      <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: "var(--rk-h, 24px)", lineHeight: "var(--rk-hlh, 30px)", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary }}>{title}</h2>
       {children && <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0 }}>{children}</div>}
     </div>
   );
@@ -487,7 +491,7 @@ function SohPanel() {
   const zoom = view === "zoom";
   const { ref, w, h } = useWidth();
   const narrow = w < 560;
-  const H = DESK ? Math.max(90, h) : narrow ? 280 : 330;
+  const H = DESK ? Math.max(1, h) : narrow ? 280 : 330;
   const L = 48, R = DESK ? 14 : 18, T = DESK ? 6 : 22, B = DESK ? 32 : 38;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const t0 = utc(DELIVERY), t1 = utc(WARRANTY_END), t8 = utc(WARRANTY_Y8);
@@ -738,7 +742,7 @@ function SocChart() {
   const rngPills = <Pills<Rng> options={RNG_OPTS} value={rng} onChange={(v: Rng) => setRng(v)} />;
   const { ref, w, h } = useWidth();
   const narrow = w < 560;
-  const H = DESK ? Math.max(90, h) : narrow ? 262 : 312;
+  const H = DESK ? Math.max(1, h) : narrow ? 262 : 312;
   const L = 46, R = 10, T = DESK ? 8 : 12, B = 46;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const span = sDays * 1440;
@@ -835,10 +839,11 @@ function SiteMap({ site }: { site?: string }) {
   const tiles = SITE_TILES[site];
   const side = Math.max(w, h, 1);
   const blob = Math.round(Math.min(w, h) * 0.58);
+  const show = w > 0 && h > 48;
   return (
-    <div style={{ flex: 1, width: "100%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 2, pointerEvents: "none" }}>
-      {tiles && (
-        <div ref={ref} aria-hidden="true" style={{ position: "relative", flex: 1, minHeight: 0, borderRadius: 8, overflow: "hidden", border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
+    <div ref={ref} style={{ flex: "1 1 50%", width: "100%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 2, pointerEvents: "none", overflow: "hidden" }}>
+      {show && tiles && (
+        <div aria-hidden="true" style={{ position: "relative", flex: 1, minHeight: 0, borderRadius: 8, overflow: "hidden", border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
           {w > 0 && h > 0 && (
             <>
               <div style={{ position: "absolute", left: w * tiles.cx - side * tiles.cx, top: h * tiles.cy - side * tiles.cy, width: side, height: side, display: "grid", gridTemplateColumns: "1fr 1fr" }}>
@@ -849,7 +854,7 @@ function SiteMap({ site }: { site?: string }) {
           )}
         </div>
       )}
-      <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary, lineHeight: "18px", height: 18, flex: "none" }}>{site}<span style={{ fontWeight: 500, color: theme.text.tertiary }}>{` · OSM`}</span></div>
+      {show && <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary, lineHeight: "18px", height: 18, flex: "none" }}>{site}<span style={{ fontWeight: 500, color: theme.text.tertiary }}>{` · OSM`}</span></div>}
     </div>
   );
 }
@@ -858,12 +863,12 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
   const theme = useGrokTheme();
   const { ref, w } = useWidth();
   const N = CHARGES.length;
-  // wide (desktop screen 3): two cards side by side filling the panel, latest first; swipe / arrows for older
-  const W2 = DESK && wide;
+  // wide (desktop screen 3): two cards when the stage is wide enough; one peeking card on small desktops
+  const W2 = DESK && wide && !NARROW;
   const VIS = W2 ? 2 : 1;
   const LIST = W2 ? [...CHARGES].reverse() : CHARGES;
   const maxIdx = Math.max(0, N - VIS);
-  const [idx, setIdx] = useState(W2 ? 0 : N - 1);
+  const [idx, setIdx] = useState(W2 ? 0 : Math.max(0, N - 1));
   const shown = (k: number) => k >= idx && k < idx + VIS;
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState(false);
@@ -874,6 +879,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
   const movedC = useRef(false);
   const ease = `transform ${MS}ms cubic-bezier(0.22, 0.8, 0.3, 1)`;
   const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
+  useEffect(() => { setIdx(W2 ? 0 : Math.max(0, N - 1)); }, [W2, N]);
   const go = (to: number) => {
     setAnim(true);
     setIdx(Math.min(maxIdx, Math.max(0, to)));
@@ -957,10 +963,10 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
                 </span>
               </div>
             </div>
-            <div style={{ flex: DESK ? "1 1 0" : undefined, minHeight: DESK ? 80 : undefined, display: "flex", flexDirection: DESK && wide ? "row" : "column", gap: DESK && wide ? 16 : 8, minWidth: 0 }}>
-              <div style={{ flex: DESK ? 1 : undefined, minWidth: 0, minHeight: DESK ? 80 : undefined, display: "flex", gap: 8 }}>
+            <div style={{ flex: DESK ? "1 1 0" : undefined, minHeight: DESK ? 80 : undefined, display: "flex", flexDirection: "column", gap: 8, minWidth: 0, overflow: DESK ? "hidden" : undefined }}>
+              <div style={{ flex: DESK ? "1 1 50%" : undefined, minWidth: 0, minHeight: DESK ? 56 : undefined, display: "flex", gap: 8 }}>
               <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-              <svg width="100%" height={DESK ? "100%" : 44} viewBox="0 0 100 30" preserveAspectRatio="none" aria-label="Charging power profile" role="img" style={{ display: "block", flex: DESK ? 1 : undefined, minHeight: DESK ? 80 : 44 }}>
+              <svg width="100%" height={DESK ? "100%" : 44} viewBox="0 0 100 30" preserveAspectRatio="none" aria-label="Charging power profile" role="img" style={{ display: "block", flex: DESK ? 1 : undefined, minHeight: DESK ? 56 : 44 }}>
                 {cov < 1 && <rect x={cov * 100} y={0} width={100 - cov * 100} height={30} fill={theme.border.subtle} fillOpacity={0.6} />}
                 {cov < 1 && <line x1={cov * 100} x2={100} y1={29} y2={29} stroke={theme.border.strong} strokeWidth={1.5} strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
                 <polyline points={`0,30 ${pts} ${cov * 100},30`} fill={"#27AE60" + "33"} stroke="none" />
@@ -983,13 +989,13 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
                 </div>
               )}
               </div>
-              {DESK && <SiteMap site={ch.site} />}
+              {DESK && !SHORT && <SiteMap site={ch.site} />}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: DESK && wide ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: DESK && !wide ? "6px 40px" : "6px 12px", width: DESK ? (wide ? "100%" : "min(100%, 480px)") : undefined, maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box" }}>
+            <div style={{ display: "grid", gridTemplateColumns: DESK && cardW >= 360 ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: DESK && cardW < 360 ? "6px 40px" : "6px 12px", width: DESK ? (cardW >= 360 ? "100%" : "min(100%, 480px)") : undefined, maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box", flex: "none" }}>
               {stats.map(([k, v]) => (
                 <div key={k} style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13, color: theme.text.tertiary }}>{k}</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary }}>{v}</div>
+                  <div style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>{k}</div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{v}</div>
                 </div>
               ))}
             </div>
@@ -1378,7 +1384,7 @@ function StatTiles() {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 10, minWidth: 0 }}>
       {pairs.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${pairs.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${NARROW ? 3 : pairs.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
           {pairs.map((p, i) => {
             const color = ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
             return (
@@ -1399,7 +1405,7 @@ function StatTiles() {
           })}
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${rest.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${NARROW ? Math.min(3, rest.length) : rest.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
         {rest.map((s, i) => {
           const color = s.flag ? "#F2994A" : ACCENTS[(i + pairs.length) % ACCENTS.length] ?? "#2F80ED";
           return (
@@ -1573,7 +1579,7 @@ function TyrePanel() {
   const ok = tyreState(9, dark).color, amber = tyreState(TYRE_OK - 0.05, dark).color, red = tyreState(0, dark).color;
   const { ref, w, h } = useWidth();
   // car image (870x1596, user's SVG rasterised 3x) at ~48% of the panel; wheel boxes in % of the image (SVG viewBox 290x532)
-  const carWByW = DESK ? Math.min(220, Math.round((w || 480) * 0.30)) : Math.round((w || 360) * 0.48);
+  const carWByW = DESK ? Math.min(NARROW ? 160 : 220, Math.round((w || 480) * (NARROW ? 0.26 : 0.30))) : Math.round((w || 360) * 0.48);
   const carHByW = Math.round(carWByW * 1596 / 870);
   const carHMax = DESK && h > 100 ? Math.max(180, h - 80) : carHByW;
   const carH = Math.min(carHByW, carHMax);
@@ -1603,14 +1609,14 @@ function TyrePanel() {
           return (
             <div key={t.k} style={{ gridColumn: t.left ? 1 : 3, gridRow: t.row, alignSelf: t.row === 1 ? "start" : "end", display: "flex", flexDirection: t.left ? "row-reverse" : "row", alignItems: "center", justifyContent: "flex-start", gap: DESK ? 8 : 0, textAlign: t.left ? "right" : "left", minWidth: 0, paddingTop: t.row === 1 ? Math.round(carH * 0.13) : 0, paddingBottom: t.row === 2 ? Math.round(carH * 0.17) : 0 }}>
               <div style={{ display: "flex", flexDirection: "column", alignItems: t.left ? "flex-end" : "flex-start", minWidth: 0 }}>
-              <span style={{ fontSize: 13, lineHeight: "16px", color: st.warn ? st.color : theme.text.secondary }}>{st.warn ? `⚠ ${t.a}` : t.a}<br />{t.b}</span>
+              <span style={{ fontSize: 13, lineHeight: "16px", color: st.warn ? st.color : theme.text.secondary, whiteSpace: "nowrap" }}>{st.warn ? `⚠ ${t.a}` : t.a}<br />{t.b}</span>
               <span style={{ marginTop: 4, color: ink, whiteSpace: "nowrap" }}>
                 <span style={{ fontSize: numFs, fontWeight: 700, lineHeight: `${numFs + 4}px`, fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</span>
                 <span style={{ fontSize: 14, marginLeft: 3, color: st.warn ? st.color : theme.text.secondary }}>bar</span>
               </span>
               <span style={{ fontSize: 15, fontWeight: 600, color: st.warn ? st.color : theme.text.secondary, fontVariantNumeric: "tabular-nums" }}>{`${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(2)}`}</span>
               </div>
-              {DESK && first && last && <TyreSpark vals={TYRE_COLD.map((r) => r[t.i])} color={st.color} start={first[0]} end={last[0]} />}
+              {DESK && side >= 200 && first && last && <TyreSpark vals={TYRE_COLD.map((r) => r[t.i])} color={st.color} start={first[0]} end={last[0]} />}
             </div>
           );
         })}
@@ -1651,7 +1657,7 @@ function StylePanel() {
   const dark = isDarkTheme(theme);
   const { ref, w, h } = useWidth();
   const narrow = w < 560;
-  const H = DESK ? Math.max(80, h) : narrow ? 240 : 280;
+  const H = DESK ? Math.max(1, h) : narrow ? 240 : 280;
   const L = DESK ? 40 : 46, R = DESK ? 10 : 14, T = DESK ? 18 : 14, B = DESK ? 28 : 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const x0 = 30, x1 = 56, y0 = 0.8, y1 = 2.4;
@@ -1746,19 +1752,20 @@ function StylePanel() {
       </div>
   );
   if (DESK) {
+    const tile = (t: (typeof tiles)[number]) => (
+      <div key={t.label} style={{ borderRadius: 12, padding: NARROW ? "6px 8px" : "8px 10px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, minWidth: 0, minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, lineHeight: "16px", whiteSpace: "nowrap" }}>{t.label}</span>
+        <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "nowrap" }}><span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px", whiteSpace: "nowrap" }}>{t.value}</span><Delta d={t.delta} /></span>
+        <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", overflow: "hidden" }}>{t.note}</span>
+      </div>
+    );
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0, height: "100%", minHeight: 0, flex: 1 }}>
         <HeadRow title="Driving style" />
-        <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "row", gap: 16, padding: "0 4px 4px 0", alignItems: "stretch" }}>
-          <div style={{ flex: "6 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>{chartEl}</div>
-          <div style={{ flex: "4 1 0", alignSelf: "stretch", display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", alignItems: "stretch", justifyItems: "stretch", gap: 12, minWidth: 0, minHeight: 0, padding: "8px 8px 8px 4px", boxSizing: "border-box" }}>
-            {tiles.map((t) => (
-              <div key={t.label} style={{ borderRadius: 12, padding: "8px 10px", background: t.color + "14", border: `2px solid ${t.color}`, display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, minWidth: 0, minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, lineHeight: "16px" }}>{t.label}</span>
-                <span style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}><span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{t.value}</span><Delta d={t.delta} /></span>
-                <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px" }}>{t.note}</span>
-              </div>
-            ))}
+        <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: NARROW ? "column" : "row", gap: NARROW ? 10 : 16, padding: "0 4px 4px 0", alignItems: "stretch" }}>
+          <div style={{ flex: NARROW ? "1 1 0" : "6 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>{chartEl}</div>
+          <div style={{ flex: NARROW ? "none" : "4 1 0", alignSelf: "stretch", display: "grid", gridTemplateColumns: NARROW ? "repeat(4, minmax(0, 1fr))" : "minmax(0, 1fr) minmax(0, 1fr)", gridTemplateRows: NARROW ? "auto" : "minmax(0, 1fr) minmax(0, 1fr)", alignItems: "stretch", justifyItems: "stretch", gap: NARROW ? 8 : 12, minWidth: 0, minHeight: 0, padding: NARROW ? 0 : "8px 8px 8px 4px", boxSizing: "border-box" }}>
+            {tiles.map(tile)}
           </div>
         </div>
       </div>
@@ -1818,7 +1825,7 @@ function ComboPanel() {
         return { label: wk.label.replace(/ [A-Z][a-z]{2}$/, ""), km, used: Math.round(used * 10) / 10, eff: km >= 1 ? Math.round((used / km) * 1000) / 10 : null, partial: wk.partial };
       })
     : days.map(dayRow);
-  const H = DESK ? Math.max(120, h) : narrow ? 300 : 340;
+  const H = DESK ? Math.max(1, h) : narrow ? 300 : 340;
   const ph = H - T - B, base = T + ph;
   const lineH = ph * 0.27, barH = ph * 0.56;                 // line band on top, bars below; they never overlap
   const [eMin, eMax] = tightAxis(rows.map((r) => r.eff).filter((v): v is number => v != null));
@@ -1853,7 +1860,7 @@ function ComboPanel() {
       <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Distance, energy used and efficiency per day">
-            {[0, 0.5, 1].map((f) => {
+            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => {
               const v = eMin + (eMax - eMin) * f;
               return (
                 <g key={`e${f}`}>
@@ -1862,7 +1869,7 @@ function ComboPanel() {
                 </g>
               );
             })}
-            {[0, 0.5, 1].map((f) => (
+            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
               <g key={`k${f}`}>
                 <line x1={L} x2={w - R} y1={base - f * barH} y2={base - f * barH} stroke={theme.border.subtle} />
                 <text x={L - 8} y={base - f * barH + 5} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
@@ -1911,7 +1918,7 @@ function SpendChart() {
     return { label: rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : `${dt.getUTCDate()}`, v: d.cost + d.costEst, est: d.costEst > 0 };
   });
   const total = rows.reduce((a, r) => a + r.v, 0), n = rows.filter((r) => r.v > 0).length;
-  const H = DESK ? Math.max(120, h) : narrow ? 240 : 280;
+  const H = DESK ? Math.max(1, h) : narrow ? 240 : 280;
   const L = 52, R = 12, T = 24, B = 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B, base = T + ph;
   const yMax = niceCeil(Math.max(10, ...rows.map((r) => r.v)) * 1.15);
@@ -1937,7 +1944,7 @@ function SpendChart() {
       <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Charging spend per day">
-            {[0, 0.5, 1].map((f) => (
+            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
               <g key={f}>
                 <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
                 <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(yMax * f)}`}</text>
@@ -1960,21 +1967,24 @@ function SpendChart() {
 }
 
 // ---- scope switch: Last week (default) / Overall; everything below follows it ----
-const BOXPAD = 14;
 function DeskWin({ stamp, children }: { stamp?: boolean; children?: ReactNode }) {
   const theme = useGrokTheme();
   return (
     <div className="rk-win">
-      <div className="rk-bar" style={{ color: theme.text.tertiary }}>{stamp ? `Updated as of ${UPDATED} · XPENG data to ${READINGS_TO}` : ""}</div>
-      <div className="rk-body">{children}</div>
+      <div className="rk-stage">
+        <div className="rk-bar" style={{ color: theme.text.tertiary }}>{stamp ? `Updated as of ${UPDATED} · XPENG data to ${READINGS_TO}` : ""}</div>
+        <div className="rk-body">{children}</div>
+      </div>
     </div>
   );
 }
 export default function Dashboard() {
   const theme = useGrokTheme();
-  const vw = useViewportW();
-  DESK = vw >= 1024;
-  // one page; desktop = five 1920x950 screens (see docs/DESIGN.md), phone = the same order stacked
+  const vp = useViewport();
+  DESK = vp.w >= 1024;
+  NARROW = DESK && vp.w < 1400;
+  SHORT = DESK && vp.h < 820;
+  // one page; desktop = five snap windows on a 1920×1000 stage (see docs/DESIGN.md), phone = the same order stacked
   const S = {
     combo: <Section key="combo" heading="Distance & Energy"><ComboPanel /></Section>,
     eff: <Section key="eff" heading="Charging spend"><SpendChart /></Section>,
@@ -2013,16 +2023,17 @@ export default function Dashboard() {
     );
   }
   const cell = { display: "flex", flexDirection: "column", minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden" } as const;
-  const framed = { ...cell, border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: `${BOXPAD}px ${BOXPAD + 4}px`, boxSizing: "border-box" as const };
+  const framed = { ...cell, border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: "var(--rk-box, 14px) calc(var(--rk-box, 14px) + 4px)", boxSizing: "border-box" as const };
   const fill = (heading: string, body: ReactNode) => <Section heading={heading} fill>{body}</Section>;
-  const grid2 = { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: "repeat(2, minmax(0, 1fr))", gap: 16 } as const;
-  const cols = (c: string) => ({ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: c, gap: 16 }) as const;
+  const gap = "var(--rk-gap, 16px)";
+  const grid2 = { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: "repeat(2, minmax(0, 1fr))", gap } as const;
+  const cols = (c: string) => ({ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: c, gap }) as const;
   return (
     <Page title="Rocky · L03 Dashboard" width="full">
       <div className="rkd" style={{ width: "100%", minWidth: 0 }}>
         <DeskWin stamp>
           <Tiles />
-          <div style={{ ...grid2, marginTop: 12 }}>
+          <div style={{ ...grid2, marginTop: "var(--rk-mt, 12px)" }}>
             <div style={framed}><Section fill><ComboPanel /></Section></div>
             <div style={framed}><Section fill><SpendChart /></Section></div>
             <div style={framed}><Section fill><SohPanel /></Section></div>
@@ -2031,9 +2042,9 @@ export default function Dashboard() {
         </DeskWin>
         <DeskWin>
           {/* screen 2 = as live on main (3d449e4) */}
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap: 16 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap }}>
             <div style={framed}><Section fill><DriveHeatmap /></Section></div>
-            <div style={{ minWidth: 0, minHeight: 0, display: "grid", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
+            <div style={{ minWidth: 0, minHeight: 0, display: "grid", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap }}>
               <div style={framed}>{fill("Daily distance", <DistanceCalendar />)}</div>
               <div style={framed}>{fill("Efficiency by speed", <SpeedBands />)}</div>
             </div>
@@ -2048,13 +2059,13 @@ export default function Dashboard() {
         </DeskWin>
         <DeskWin>
           {/* screen 4 = as live on main (3d449e4) */}
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap }}>
             <div style={framed}>{fill("Resting with aircon", <RestPanel />)}</div>
             <div style={framed}><Section fill><TripList /></Section></div>
           </div>
         </DeskWin>
         <DeskWin>
-          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 16 }}>
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap }}>
             <div style={{ ...framed, height: "auto", flex: "none" }}><Section heading="Driving and car stats"><StatTiles /></Section></div>
             <div style={framed}>{fill("Insights", <InsightsBlock />)}</div>
           </div>
