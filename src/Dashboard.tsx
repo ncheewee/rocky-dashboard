@@ -1,6 +1,6 @@
 import { Page, Section, Image, useState, useEffect, useRef, useGrokTheme } from "./kit";
 import type { ReactNode } from "react";
-import type { DashboardData, Day, Week, Note, Tile, Stat } from "./data/types";
+import type { DashboardData, Day, Week, Note, Tile, Stat, SpeedBin, Trip, SohPoint } from "./data/types";
 import raw from "./data/dashboard.json";
 import carPng from "./assets/car-topdown-3x.png";
 
@@ -287,28 +287,145 @@ function wow(cur: number | null | undefined, prev: number | null | undefined, be
   return { text, tone };
 }
 const n1 = (v: number | null | undefined, unit = "") => (v == null ? "–" : `${v}${unit}`);
-const TILE_SER: Partial<Record<string, (w: Week) => number | null | undefined>> = {
-  Driven: (w) => w.km, Efficiency: (w) => w.kwh100, "Per 100 km": (w) => w.sgd100, Drives: (w) => w.drives, "Drive time": (w) => w.driveH,
-  "Harsh events": (w) => w.harsh100, "Battery health": (w) => w.soh?.rel, "Spent charging": (w) => w.spend,
-};
-function weekTiles(): TileV[] {
-  return weekTiles0().map((t) => { const f = TILE_SER[t.label]; return f && WEEKS.length > 1 ? { ...t, spark: WEEKS.map((w) => ({ v: f(w) ?? null, partial: w.partial })) } : t; });
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+type Rng = "week" | "month" | "max";
+const RNG_OPTS: { value: Rng; label: string }[] = [{ value: "week", label: "Last week" }, { value: "month", label: "Last month" }, { value: "max", label: "Max" }];
+function rngDates(r: Rng): [string, string] {
+  if (r === "week" && LAST_WK) return [LAST_WK.from, LAST_WK.to];
+  if (r === "month") { const f = isoDay(utc(TODAY) - 29 * 86400000); return [f < START_DATE ? START_DATE : f, TODAY]; }
+  return [START_DATE, TODAY];
 }
-function weekTiles0(): TileV[] {
-  const w = LAST_WK, p = PREV_WK;
-  if (!w) return TILES;
+function prevDates(r: Rng): [string, string] | null {
+  if (r === "max") return null;
+  if (r === "week") return PREV_WK ? [PREV_WK.from, PREV_WK.to] : null;
+  const [from, to] = rngDates("month");
+  const span = utc(to) - utc(from) + 86400000;
+  const pTo = isoDay(utc(from) - 86400000);
+  const pFrom0 = isoDay(utc(pTo) - span + 86400000);
+  if (pTo < START_DATE) return null;
+  return [pFrom0 < START_DATE ? START_DATE : pFrom0, pTo];
+}
+function restDate(mmdd: string): string { return `2026-${mmdd}`; }
+type PeriodN = {
+  from: string; to: string; label: string; days: number;
+  km: number | null; kmInt: number; drives: number; driveH: number | null;
+  kwh100: number | null; kwh100All: number | null; sgd100: number | null;
+  harshAcc: number; harshBrk: number; harsh100: number | null;
+  spend: number; charges: number; kwhBilled: number; sites: string[];
+  soh: SohPoint | null; regenPct: number | null; regenKwh: number | null;
+  rangeKm: number | null; odo: number | null; topKmh: number | null; topAt: string | null;
+  tyre: Week["tyre"];
+  speed: SpeedBin[];
+  rests: { rests: number; hours: number; kwh: number; sgd: number; avgKw: number | null };
+};
+function fromWeek(w: Week): PeriodN {
+  return {
+    from: w.from, to: w.to, label: w.label, days: w.days,
+    km: w.km, kmInt: w.kmInt, drives: w.drives, driveH: w.driveH,
+    kwh100: w.kwh100, kwh100All: w.kwh100All, sgd100: w.sgd100,
+    harshAcc: w.harshAcc, harshBrk: w.harshBrk, harsh100: w.harsh100,
+    spend: w.spend, charges: w.charges, kwhBilled: w.kwhBilled, sites: w.sites,
+    soh: w.soh ? { ...w.soh, lo: w.soh.rel, hi: w.soh.rel } : null,
+    regenPct: w.regenPct, regenKwh: w.regenKwh, rangeKm: w.rangeKm, odo: w.odo,
+    topKmh: w.topKmh, topAt: w.topAt, tyre: w.tyre, speed: w.speed, rests: w.rests,
+  };
+}
+function mergeSpeed(wks: Week[]): SpeedBin[] {
+  const bands = ["0-20", "20-40", "40-60", "60-80", "80-100", "100+"];
+  const hours = wks.reduce((a, w) => a + (w.driveH ?? 0), 0);
+  const totKm = wks.reduce((a, w) => a + (w.kmInt || 0), 0);
+  return bands.map((band) => {
+    let kmAbs = 0, timeH = 0, effKm = 0, effW = 0;
+    for (const w of wks) {
+      const s = w.speed.find((b) => b.band === band);
+      if (!s) continue;
+      const k = s.kmAbs ?? 0;
+      kmAbs += k;
+      timeH += ((s.time || 0) / 100) * (w.driveH ?? 0);
+      if (s.eff != null && k > 0) { effKm += k; effW += s.eff * k; }
+    }
+    return {
+      band,
+      km: totKm > 0 ? r1((kmAbs / totKm) * 100) : 0,
+      time: hours > 0 ? r1((timeH / hours) * 100) : 0,
+      kmAbs: r1(kmAbs),
+      eff: effKm > 0 ? r1(effW / effKm) : null,
+    };
+  });
+}
+function aggregateRange(from: string, to: string, label: string): PeriodN {
+  const days = DAILY.filter((d) => d.date >= from && d.date <= to);
+  const wks = WEEKS.filter((w) => w.to >= from && w.from <= to);
+  const kmInt = Math.round(days.reduce((a, d) => a + (d.km ?? 0), 0));
+  const used = days.reduce((a, d) => a + (d.kwhUsed ?? 0), 0);
+  const cost = days.reduce((a, d) => a + d.cost + d.costEst, 0);
+  const kwhBilled = r1(days.reduce((a, d) => a + d.kwh + d.kwhEst, 0));
+  const nDays = Math.max(1, Math.round((utc(to) - utc(from)) / 86400000) + 1);
+  const drives = DRIVES.filter((d) => d[0] >= from && d[0] <= to);
+  const driveMin = drives.reduce((a, d) => a + d[4], 0);
+  const harshAcc = wks.reduce((a, w) => a + w.harshAcc, 0);
+  const harshBrk = wks.reduce((a, w) => a + w.harshBrk, 0);
+  const regenKwh = wks.reduce((a, w) => a + (w.regenKwh ?? 0), 0);
+  const regenDr = wks.reduce((a, w) => a + (w.kwh100 != null && w.kmInt ? (w.kwh100 / 100) * w.kmInt : 0), 0);
+  const soh = [...SOH].reverse().find((p) => p.date >= from && p.date <= to) ?? null;
+  const sites = [...new Set(wks.flatMap((w) => w.sites))];
+  const restRows = RESTS.filter((r) => { const d = restDate(r[0]); return d >= from && d <= to; });
+  const restKwh = r1(restRows.reduce((a, r) => a + r[3], 0));
+  const restMin = restRows.reduce((a, r) => a + r[2], 0);
+  const restSgd = r1(restRows.reduce((a, r) => a + r[4], 0));
+  const restH = r1(restMin / 60);
+  const tyre = [...wks].reverse().find((w) => w.tyre)?.tyre ?? null;
+  const top = [...wks].sort((a, b) => (b.topKmh ?? 0) - (a.topKmh ?? 0))[0];
+  return {
+    from, to, label, days: nDays,
+    km: kmInt || null, kmInt, drives: drives.length, driveH: driveMin ? r1(driveMin / 60) : null,
+    kwh100: kmInt >= 1 && used > 0 ? r1((used / kmInt) * 100) : null,
+    kwh100All: null,
+    sgd100: kmInt >= 1 ? Math.round((cost / kmInt) * 10000) / 100 : null,
+    harshAcc, harshBrk, harsh100: kmInt >= 1 ? r1(((harshAcc + harshBrk) / kmInt) * 100) : null,
+    spend: r1(cost), charges: days.filter((d) => d.cost + d.costEst > 0).length, kwhBilled, sites,
+    soh, regenPct: regenDr > 0 ? Math.round((regenKwh / regenDr) * 100) : null, regenKwh: regenKwh ? r1(regenKwh) : null,
+    rangeKm: soh && EFF_BINS.avg ? Math.round((soh.kwh / EFF_BINS.avg) * 100) : null,
+    odo: [...wks].reverse().find((wk) => wk.odo != null)?.odo ?? null,
+    topKmh: top?.topKmh ?? null, topAt: top?.topAt ?? null, tyre,
+    speed: wks.length ? mergeSpeed(wks) : SPEED,
+    rests: { rests: restRows.length, hours: restH, kwh: restKwh, sgd: restSgd, avgKw: restH > 0 ? r1(restKwh / restH) : null },
+  };
+}
+function periodOf(r: Rng): PeriodN {
+  if (r === "week" && LAST_WK) return fromWeek(LAST_WK);
+  if (r === "max") return aggregateRange(START_DATE, TODAY, `${START_DATE.slice(8, 10)} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(START_DATE.slice(5, 7)) - 1]}–now`);
+  const [from, to] = rngDates("month");
+  return aggregateRange(from, to, "last 30 days");
+}
+function prevOf(r: Rng): PeriodN | null {
+  if (r === "week") return PREV_WK ? fromWeek(PREV_WK) : null;
+  const p = prevDates(r);
+  return p ? aggregateRange(p[0], p[1], "prev") : null;
+}
+function speedFor(r: Rng): SpeedBin[] {
+  if (r === "max") return SPEED;
+  return periodOf(r).speed;
+}
+function periodTiles(r: Rng): TileV[] {
+  if (r === "max") return allTiles();
+  const w = periodOf(r), p = prevOf(r);
   const vs = p ? `vs ${p.label}` : "";
+  const delta = (cur: number | null | undefined, prev: number | null | undefined, better: "lower" | "higher" | "none", unit: "pct" | "pt" = "pct") => wow(cur, prev, better, unit);
+  const spark = (f: (w: Week) => number | null | undefined) => WEEKS.length > 1 ? WEEKS.map((wk) => ({ v: f(wk) ?? null, partial: wk.partial })) : undefined;
   return [
-    { icon: "route", color: "#2F80ED", value: `${n1(w.km)} km`, label: "Driven", note: `${w.label} · ${w.km == null ? "–" : Math.round(w.km / w.days)} km a day`, delta: wow(w.km, p?.km, "none"), detail: [`${w.label}`, p ? `${p.km} km ${vs}` : ""] },
-    { icon: "bolt", color: "#00A3B4", value: n1(w.kwh100), unit: "kWh/100 km", label: "Efficiency", note: `measured · ${n1(w.kwh100All)} incl. parked`, delta: wow(w.kwh100, p?.kwh100, "lower"), detail: [`driving ${n1(w.kwh100)} · parked-in ${n1(w.kwh100All)}`, p ? `${n1(p.kwh100)} ${vs}` : ""] },
-    { icon: "coin", color: "#F2994A", value: w.sgd100 == null ? "–" : `S$${w.sgd100.toFixed(2)}`, label: "Per 100 km", note: "est. at S$0.58 per kWh", delta: wow(w.sgd100, p?.sgd100, "lower"), detail: [`est. ${n1(w.kwh100All)} kWh × S$0.58`, p?.sgd100 != null ? `S$${p.sgd100.toFixed(2)} ${vs}` : ""] },
-    { icon: "range", color: "#27AE60", value: `${w.drives}`, label: "Drives", note: `${w.kmInt ? Math.round((w.kmInt / Math.max(1, w.drives)) * 10) / 10 : "–"} km avg`, delta: wow(w.drives, p?.drives, "none"), detail: [`${w.drives} drives`, p ? `${p.drives} ${vs}` : ""] },
-    { icon: "clock", color: "#6C5CE7", value: `${n1(w.driveH)} h`, label: "Drive time", note: "behind the wheel", delta: wow(w.driveH, p?.driveH, "none"), detail: [`${n1(w.driveH)} h`, p ? `${n1(p.driveH)} h ${vs}` : ""] },
-    { icon: "alert", color: "#E0453A", value: n1(w.harsh100), unit: "/100 km", label: "Harsh events", note: `${w.harshAcc} accel · ${w.harshBrk} brake`, delta: wow(w.harsh100, p?.harsh100, "lower"), detail: [`${w.harshAcc + w.harshBrk} in ${w.kmInt} km`, p ? `${n1(p.harsh100)} /100 km ${vs}` : ""] },
-    { icon: "battery", color: "#9B51E0", value: w.soh ? `${w.soh.rel}%` : "–", label: "Battery health", note: w.soh ? `${w.soh.kwh} kWh · ±1.5 pt` : "no full charge", delta: wow(w.soh?.rel, p?.soh?.rel, "none", "pt"), detail: w.soh ? [`${w.soh.kwh} kWh vs ${SOH_RATED_KWH} kWh rated`, `${w.soh.pctNew}% of new · ±1.5 pt`] : [] },
-    { icon: "plug", color: "#EB5757", value: `S$${w.spend.toFixed(2)}`, label: "Spent charging", note: `${w.kwhBilled} kWh · ${w.charges} session${w.charges === 1 ? "" : "s"}`, delta: wow(w.spend, p?.spend, "none"), detail: [w.sites.join(" · "), p ? `S$${p.spend.toFixed(2)} ${vs}` : ""].filter(Boolean) },
+    { icon: "route", color: "#2F80ED", value: `${n1(w.km)} km`, label: "Driven", note: `${w.label} · ${w.km == null ? "–" : Math.round(w.km / w.days)} km a day`, delta: delta(w.km, p?.km, "none"), spark: spark((wk) => wk.km), detail: [`${w.label}`, p ? `${p.km} km ${vs}` : ""] },
+    { icon: "bolt", color: "#00A3B4", value: n1(w.kwh100), unit: "kWh/100 km", label: "Efficiency", note: w.kwh100All != null ? `measured · ${n1(w.kwh100All)} incl. parked` : "measured driving", delta: delta(w.kwh100, p?.kwh100, "lower"), spark: spark((wk) => wk.kwh100), detail: [`driving ${n1(w.kwh100)}`, p ? `${n1(p.kwh100)} ${vs}` : ""] },
+    { icon: "coin", color: "#F2994A", value: w.sgd100 == null ? "–" : `S$${w.sgd100.toFixed(2)}`, label: "Per 100 km", note: "est. at S$0.58 per kWh", delta: delta(w.sgd100, p?.sgd100, "lower"), spark: spark((wk) => wk.sgd100), detail: [p?.sgd100 != null ? `S$${p.sgd100.toFixed(2)} ${vs}` : ""].filter(Boolean) },
+    { icon: "range", color: "#27AE60", value: `${w.drives}`, label: "Drives", note: `${w.kmInt ? Math.round((w.kmInt / Math.max(1, w.drives)) * 10) / 10 : "–"} km avg`, delta: delta(w.drives, p?.drives, "none"), spark: spark((wk) => wk.drives), detail: [`${w.drives} drives`, p ? `${p.drives} ${vs}` : ""] },
+    { icon: "clock", color: "#6C5CE7", value: `${n1(w.driveH)} h`, label: "Drive time", note: "behind the wheel", delta: delta(w.driveH, p?.driveH, "none"), spark: spark((wk) => wk.driveH), detail: [`${n1(w.driveH)} h`, p ? `${n1(p.driveH)} h ${vs}` : ""] },
+    { icon: "alert", color: "#E0453A", value: n1(w.harsh100), unit: "/100 km", label: "Harsh events", note: `${w.harshAcc} accel · ${w.harshBrk} brake`, delta: delta(w.harsh100, p?.harsh100, "lower"), spark: spark((wk) => wk.harsh100), detail: [`${w.harshAcc + w.harshBrk} in ${w.kmInt} km`, p ? `${n1(p.harsh100)} /100 km ${vs}` : ""] },
+    { icon: "battery", color: "#9B51E0", value: w.soh ? `${w.soh.rel}%` : "–", label: "Battery health", note: w.soh ? `${w.soh.kwh} kWh · ±1.5 pt` : "no full charge", delta: delta(w.soh?.rel, p?.soh?.rel, "none", "pt"), spark: spark((wk) => wk.soh?.rel), detail: w.soh ? [`${w.soh.kwh} kWh vs ${SOH_RATED_KWH} kWh rated`, `${w.soh.pctNew}% of new · ±1.5 pt`] : [] },
+    { icon: "plug", color: "#EB5757", value: `S$${w.spend.toFixed(2)}`, label: "Spent charging", note: `${w.kwhBilled} kWh · ${w.charges} session${w.charges === 1 ? "" : "s"}`, delta: delta(w.spend, p?.spend, "none"), spark: spark((wk) => wk.spend), detail: [w.sites.join(" · "), p ? `S$${p.spend.toFixed(2)} ${vs}` : ""].filter(Boolean) },
   ];
 }
+function weekTiles(): TileV[] { return periodTiles("week"); }
 // ---- Overall tiles: the overall value + a weekly sparkline (partial weeks drawn hollow) ----
 function allTiles(): TileV[] {
   const ser = (f: (w: Week) => number | null | undefined) => WEEKS.map((w) => ({ v: f(w) ?? null, partial: w.partial }));
@@ -351,29 +468,27 @@ function Spark({ pts, color }: { pts: { v: number | null; partial: boolean }[]; 
 function Tiles() {
   const theme = useGrokTheme();
   const { ref, w } = useWidth();
-  const cols = DESK ? (NARROW ? 4 : 8) : w > 0 && w < 600 ? 2 : 4;
-  const spark = DESK && !(NARROW || SHORT);
+  const [rng, setRng] = useState<Rng>("week");
+  const cols = DESK ? 4 : w > 0 && w < 600 ? 2 : 4;
+  const spark = DESK && !SHORT;
   const [tip, setTip] = useState<number | null>(null);
-  const tiles: TileV[] = LAST_WK ? weekTiles() : allTiles();
-  return (
-    <div ref={ref} style={{ minWidth: 0, flexShrink: DESK ? 0 : undefined }}>
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: DESK ? 10 : 12 }}>
+  const tiles: TileV[] = DESK ? periodTiles(rng) : (LAST_WK ? weekTiles() : allTiles());
+  const grid = (
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: DESK ? 10 : 12, flex: DESK ? 1 : undefined, minWidth: 0 }}>
         {tiles.map((t, i) => DESK ? (
-          <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: SHORT ? "5px 8px 6px" : "7px 10px 8px", display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
+          <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: SHORT ? "8px 10px 8px" : "10px 12px 10px", display: "flex", flexDirection: "column", gap: 4, minWidth: 0, boxSizing: "border-box" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
               <div style={{ width: 24, height: 24, borderRadius: 7, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Icon name={t.icon} />
               </div>
               <span style={{ fontSize: 22, fontWeight: 700, lineHeight: "26px", color: theme.text.primary, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>{t.value}</span>
               {t.unit && <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, whiteSpace: "nowrap" }}>{t.unit}</span>}
+              <span style={{ flexShrink: 0 }}><Delta d={t.delta} /></span>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
-              <span style={{ flexShrink: 0, marginLeft: "auto" }}><Delta d={t.delta} /></span>
-            </div>
+            <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
             {spark && t.spark && <Spark pts={t.spark} color={t.color} />}
             {tip === i && (
-              <div role="tooltip" style={{ position: "absolute", top: "100%", [i >= 6 ? "right" : "left"]: 0, marginTop: 6, zIndex: 9, minWidth: "100%", background: theme.bg.elevated, color: theme.text.primary, border: `1px solid ${theme.border.default}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: "18px", whiteSpace: "nowrap", boxShadow: isDarkTheme(theme) ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(20,20,20,0.16)" }}>
+              <div role="tooltip" style={{ position: "absolute", top: "100%", [i % 4 >= 2 ? "right" : "left"]: 0, marginTop: 6, zIndex: 9, minWidth: "100%", background: theme.bg.elevated, color: theme.text.primary, border: `1px solid ${theme.border.default}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: "18px", whiteSpace: "nowrap", boxShadow: isDarkTheme(theme) ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(20,20,20,0.16)" }}>
                 {(t.detail ?? tileDetail(t)).filter(Boolean).map((ln, k) => (
                   <div key={k} style={{ fontWeight: k === 0 ? 700 : 400, color: k === 0 ? theme.text.primary : theme.text.secondary }}>{ln}</div>
                 ))}
@@ -398,7 +513,22 @@ function Tiles() {
           </div>
         ))}
       </div>
-      {!DESK && <div style={{ fontSize: 13, color: theme.text.tertiary, marginTop: 10 }}>{`XPENG data to ${READINGS_TO} · updated ${UPDATED}`}</div>}
+  );
+  return (
+    <div ref={ref} style={{ minWidth: 0, flexShrink: DESK ? 0 : undefined }}>
+      {DESK ? (
+        <div style={{ display: "flex", alignItems: "stretch", gap: 12, minWidth: 0 }}>
+          {grid}
+          <div style={{ flex: "none", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+            <Pills<Rng> options={RNG_OPTS} value={rng} onChange={setRng} column />
+          </div>
+        </div>
+      ) : (
+        <>
+          {grid}
+          <div style={{ fontSize: 13, color: theme.text.tertiary, marginTop: 10 }}>{`XPENG data to ${READINGS_TO} · updated ${UPDATED}`}</div>
+        </>
+      )}
     </div>
   );
 }
@@ -467,10 +597,10 @@ function HoverTip({ x, y, boxW, boxH, lines }: { x: number; y: number; boxW: num
   );
 }
 
-function Pills<T extends string>({ options, value, onChange }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+function Pills<T extends string>({ options, value, onChange, column = false }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; column?: boolean }) {
   const theme = useGrokTheme();
   return (
-    <div role="group" style={{ display: "flex", flexWrap: "wrap", gap: 6, maxWidth: "100%", minWidth: 0 }}>
+    <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column ? "nowrap" : "wrap", gap: 6, maxWidth: "100%", minWidth: 0 }}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -543,7 +673,6 @@ function SohPanel() {
   const pillW = pill.length * 8.4 + 18;
   const sub = last && !narrow ? `${last.pctNew}% of new` : "";
   const subW = sub ? sub.length * 7.2 : 0;
-  const pillRight = l ? l.x + 14 + pillW + (sub ? 8 + subW : 0) < w - R : true;
   const wx0 = x(wa), wx1 = x(xMax), wy0 = y(warr(wa)), wy1 = y(warr(xMax));
   const w8 = full ? { x: x(t8), y: y(70) } : null;
   const wd = w8 ? `M${wx0},${wy0} L${w8.x},${w8.y} L${wx1},${wy1}` : `M${wx0},${wy0} L${wx1},${wy1}`;
@@ -599,18 +728,30 @@ function SohPanel() {
               </g>
             ))}
             {l && last && (() => {
-              const chipH = 24;
-              const chipY = Math.max(T + 2, Math.min(l.y - chipH / 2, T + ph - chipH - 2));
-              const chipX = pillRight ? l.x + 14 : Math.max(L, l.x - 14 - pillW);
+              const chipH = 24, gap = 10;
+              const fits = (x: number, y: number) => x >= L && x + pillW <= w - R && y >= T && y + chipH <= T + ph;
+              const spots = [
+                { x: l.x + 14, y: l.y - chipH - gap },
+                { x: l.x + 14, y: l.y + gap },
+                { x: l.x - 14 - pillW, y: l.y - chipH - gap },
+                { x: l.x - 14 - pillW, y: l.y + gap },
+                { x: Math.max(L, Math.min(l.x - pillW / 2, w - R - pillW)), y: T + 4 },
+                { x: Math.max(L, Math.min(l.x - pillW / 2, w - R - pillW)), y: T + ph - chipH - 4 },
+              ];
+              const pos = spots.find((s) => fits(s.x, s.y)) ?? { x: Math.max(L, w - R - pillW), y: T + 4 };
+              const chipX = pos.x, chipY = pos.y;
               const tx = chipX + pillW / 2;
               const ty = chipY + 17;
-              const subX = pillRight ? chipX + pillW + 8 : chipX - 8;
-              const showSub = !!sub && (pillRight ? subX + subW <= w - R : subX - subW >= L);
+              const subRight = chipX + pillW + 8 + subW <= w - R;
+              const subBelow = chipY + chipH + 16 <= T + ph;
+              const showSub = !!sub && (subRight || subBelow);
+              const subX = subRight ? chipX + pillW + 8 : tx;
+              const subY = subRight ? ty : chipY + chipH + 14;
               return (
               <g>
                 <rect x={chipX} y={chipY} width={pillW} height={chipH} rx={12} fill={hc} />
                 <text x={tx} y={ty} textAnchor="middle" fontSize={14} fontWeight={700} fill="#FFFFFF">{pill}</text>
-                {showSub && <text x={subX} y={ty} textAnchor={pillRight ? "start" : "end"} fontSize={13} fill={theme.text.secondary}>{sub}</text>}
+                {showSub && <text x={subX} y={subY} textAnchor={subRight ? "start" : "middle"} fontSize={13} fill={theme.text.secondary}>{sub}</text>}
               </g>
               );
             })()}
@@ -694,10 +835,10 @@ function DistanceCalendar() {
                     <div
                       key={key}
                       title={outside ? undefined : km === null ? `${day} ${names[m - 1]}: no data yet` : `${day} ${names[m - 1]}: ${Math.round(km)} km`}
-                      style={{ aspectRatio: DESK ? undefined : "1 / 1", height: DESK ? "100%" : undefined, minHeight: 0, borderRadius: 8, background: style ? style.bg : "transparent", color: style ? style.ink : theme.text.tertiary, border: style ? "none" : `1px solid ${theme.border.subtle}`, display: "flex", flexDirection: DESK ? "row" : "column", justifyContent: "space-between", alignItems: DESK ? "flex-start" : undefined, padding: DESK ? "5px 6px" : "4px 5px", minWidth: 0, overflow: "hidden", boxSizing: "border-box" }}
+                      style={{ aspectRatio: DESK ? undefined : "1 / 1", height: DESK ? "100%" : undefined, minHeight: 0, borderRadius: 8, background: style ? style.bg : "transparent", color: style ? style.ink : theme.text.tertiary, border: style ? "none" : `1px solid ${theme.border.subtle}`, display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: DESK ? undefined : undefined, padding: DESK ? "5px 6px" : "4px 5px", minWidth: 0, overflow: "hidden", boxSizing: "border-box" }}
                     >
-                      <span style={{ fontSize: 13, lineHeight: "13px", fontWeight: DESK ? 500 : 500, opacity: DESK ? 0.62 : 1 }}>{day}</span>
-                      <span style={{ fontSize: DESK ? 16 : 15, lineHeight: DESK ? "16px" : "16px", fontWeight: 800, textAlign: "right", letterSpacing: DESK ? "-0.03em" : undefined }}>{outside ? "" : km === null ? "?" : Math.round(km)}</span>
+                      <span style={{ fontSize: 13, lineHeight: "13px", fontWeight: 500, opacity: DESK ? 0.62 : 1, alignSelf: "flex-start" }}>{day}</span>
+                      <span style={{ fontSize: DESK ? 13 : 15, lineHeight: DESK ? "13px" : "16px", fontWeight: 800, textAlign: "right", letterSpacing: DESK ? "-0.03em" : undefined, alignSelf: "flex-end", marginTop: DESK ? "auto" : undefined }}>{outside ? "" : km === null ? "?" : Math.round(km)}</span>
                     </div>
                   );
                 })}
@@ -725,15 +866,6 @@ const SOC_ALL = SOC_RAW.split(";").map((s) => {
 });
 const STATE_COLORS: Record<string, string> = { c: "#27AE60", d: "#2F80ED", p: "#9AA3AD" };
 
-type Rng = "week" | "month" | "max";
-const RNG_OPTS: { value: Rng; label: string }[] = [{ value: "week", label: "Last week" }, { value: "month", label: "Last month" }, { value: "max", label: "Max" }];
-// [from, to] ISO dates for a panel range: last full Mon–Sun week, the 30 days to the latest data, or everything
-function rngDates(r: Rng): [string, string] {
-  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
-  if (r === "week" && LAST_WK) return [LAST_WK.from, LAST_WK.to];
-  if (r === "month") { const f = iso(utc(TODAY) - 29 * 86400000); return [f < START_DATE ? START_DATE : f, TODAY]; }
-  return [START_DATE, TODAY];
-}
 function socSlice(from: string, to: string) {
   // SOC minutes count from START_DATE 00:00; re-base on `from` (one point before for continuity)
   const off = (utc(from) - utc(START_DATE)) / 60000;
@@ -849,7 +981,7 @@ function SiteMap({ site }: { site?: string }) {
   const blob = Math.round(Math.min(w, h) * 0.58);
   const show = w > 0 && h > 48;
   return (
-    <div ref={ref} style={{ flex: "1 1 50%", width: "100%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 2, pointerEvents: "none", overflow: "hidden" }}>
+    <div ref={ref} style={{ flex: DESK ? "0 1 88px" : "1 1 50%", maxHeight: DESK ? 88 : undefined, width: "100%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 2, pointerEvents: "none", overflow: "hidden" }}>
       {show && tiles && (
         <div aria-hidden="true" style={{ position: "relative", flex: 1, minHeight: 0, borderRadius: 8, overflow: "hidden", border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
           {w > 0 && h > 0 && (
@@ -999,11 +1131,11 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
               </div>
               {DESK && !SHORT && <SiteMap site={ch.site} />}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: DESK && cardW >= 360 ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: DESK && cardW < 360 ? "6px 40px" : "6px 12px", width: DESK ? (cardW >= 360 ? "100%" : "min(100%, 480px)") : undefined, maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box", flex: "none" }}>
+            <div style={{ display: "grid", gridTemplateColumns: DESK ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: "6px 12px", width: "100%", maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box", flex: "none" }}>
               {stats.map(([k, v]) => (
-                <div key={k} style={{ minWidth: 0 }}>
+                <div key={k} style={{ minWidth: 0, overflow: "hidden" }}>
                   <div style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>{k}</div>
-                  <div style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{v}</div>
+                  <div style={{ fontSize: DESK && cardW < 480 ? 13 : 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v}</div>
                 </div>
               ))}
             </div>
@@ -1267,11 +1399,16 @@ function DriveHeatmap() {
 
 function SpeedBands() {
   const theme = useGrokTheme();
-  const max = Math.max(...SPEED.map((s) => s.eff ?? 0));
+  const [rng, setRng] = useState<Rng>("week");
+  const rows = speedFor(rng);
+  const max = Math.max(1, ...rows.map((s) => s.eff ?? 0));
+  const pills = <RangePills v={rng} set={setRng} />;
   if (DESK) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8, minWidth: 0, height: "100%", minHeight: 0, overflow: "hidden" }}>
-        {SPEED.map((s) => {
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, height: "100%", minHeight: 0, overflow: "hidden" }}>
+        <HeadRow title="Efficiency by speed">{pills}</HeadRow>
+        <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 8, minWidth: 0, flex: 1, minHeight: 0, overflow: "hidden" }}>
+        {rows.map((s) => {
           const col = effColor(s.eff);
           const pct = s.eff === null ? 0 : (s.eff / max) * 100;
           return (
@@ -1288,12 +1425,14 @@ function SpeedBands() {
             </div>
           );
         })}
+        </div>
       </div>
     );
   }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
-      {SPEED.map((s) => {
+      {pills}
+      {rows.map((s) => {
         const col = effColor(s.eff);
         return (
           <div key={s.band} style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
@@ -1315,21 +1454,38 @@ function SpeedBands() {
   );
 }
 
+const MON3: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+function tripAt(t: Trip): number {
+  const m = t.when.match(/(\d{1,2}) ([A-Za-z]{3}) · (\d{2}):(\d{2})/);
+  if (!m) return 0;
+  return Date.UTC(2026, MON3[m[2] ?? ""] ?? 0, Number(m[1]), Number(m[3]), Number(m[4]));
+}
+function allTrips(): Trip[] {
+  const m = new Map<string, Trip>();
+  for (const t of [...TRIPS_RECENT, ...TRIPS_LONGEST, ...WEEKS.flatMap((w) => w.trips)]) m.set(t.when, t);
+  return [...m.values()];
+}
 function TripList() {
   const theme = useGrokTheme();
-  const [mode, setMode] = useState<"longest" | "recent">("longest");
-  const trips = mode === "longest" ? TRIPS_LONGEST : TRIPS_RECENT;
+  const [mode, setMode] = useState<"recent" | "distance" | "time" | "efficient">("recent");
+  const trips = (() => {
+    const all = allTrips();
+    if (mode === "distance") return [...all].sort((a, b) => b.km - a.km || tripAt(b) - tripAt(a)).slice(0, 10);
+    if (mode === "time") return [...all].sort((a, b) => b.min - a.min || tripAt(b) - tripAt(a)).slice(0, 10);
+    if (mode === "efficient") return [...all].sort((a, b) => a.eff - b.eff || b.km - a.km).slice(0, 10);
+    return [...all].sort((a, b) => tripAt(b) - tripAt(a)).slice(0, 10);
+  })();
   const pills = (
-        <Pills<"longest" | "recent">
-          options={[{ value: "longest", label: "Longest 10" }, { value: "recent", label: "Latest 10" }]}
+        <Pills<"recent" | "distance" | "time" | "efficient">
+          options={[{ value: "recent", label: "Recent" }, { value: "distance", label: "Distance" }, { value: "time", label: "Time" }, { value: "efficient", label: "Efficient" }]}
           value={mode}
-          onChange={(v: "longest" | "recent") => setMode(v)}
+          onChange={setMode}
         />
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined, overflow: DESK ? "hidden" : undefined }}>
       {DESK ? (
-        <HeadRow title="Trips">{pills}</HeadRow>
+        <HeadRow title="Top 10 Trips">{pills}</HeadRow>
       ) : (
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, flex: "none" }}>
         {pills}
@@ -1370,8 +1526,37 @@ function weekStats(w: Week): Stat[] {
     { label: "Odometer", value: `${n1(w.odo)} km`, note: `end of ${w.label}` },
   ];
 }
+function periodStats(r: Rng): Stat[] {
+  const st = (l: string) => STATS.find((x) => x.label === l);
+  const tl = (l: string) => TILES.find((x) => x.label === l);
+  const rest = ["Peak power", "0–50 km/h", "Battery temp", "Sleep drain", "Charge efficiency", "Gear time", "Night wake-ups", "Doors opened"]
+    .map((l) => st(l)).filter((x): x is Stat => !!x);
+  if (r === "max") {
+    const pairs: Stat[] = [
+      st("Top speed") ?? { label: "Top speed", value: "–", note: "" },
+      st("Harsh events") ? { ...st("Harsh events")!, label: "Harsh accel / brake" } : { label: "Harsh accel / brake", value: "–", note: "" },
+      st("Trips") ?? { label: "Trips", value: "–", note: "" },
+      { label: "Regen share", value: tl("Regen share")?.value ?? "–", note: tl("Regen share")?.note ?? "" },
+      { label: "Real full range", value: tl("Real full range")?.value ?? "–", note: "vs 520 km WLTP" },
+      { label: "Charges", value: `${DATA.CHARGES.length} · ${Math.round(WEEKS.reduce((a, x) => a + x.kwhBilled, 0))} kWh`, note: "overall" },
+    ];
+    return [...pairs, ...rest];
+  }
+  const p = periodOf(r);
+  return [
+    { label: "Top speed", value: `${n1(p.topKmh)} km/h`, note: p.topAt ?? p.label },
+    { label: "Harsh accel / brake", value: `${p.harshAcc} / ${p.harshBrk}`, note: `in ${p.kmInt} km` },
+    { label: "Trips", value: `${p.drives}`, note: `${n1(p.driveH)} h · ${p.drives ? r1(p.kmInt / p.drives) : "–"} km avg` },
+    { label: "Regen share", value: `${n1(p.regenPct)}%`, note: `${n1(p.regenKwh)} kWh recovered` },
+    { label: "Real full range", value: p.rangeKm == null ? "–" : `${p.rangeKm} km`, note: "vs 520 km WLTP" },
+    { label: "Charges", value: `${p.charges}`, note: `${p.kwhBilled} kWh${p.sites.length ? " · " + p.sites.join(" · ") : ""}` },
+    ...rest,
+  ];
+}
 function StatTiles() {
   const theme = useGrokTheme();
+  const [rng, setRng] = useState<Rng>("week");
+  const items = DESK ? periodStats(rng) : null;
   const w = LAST_WK;
   const st = (l: string) => STATS.find((x) => x.label === l);
   const tl = (l: string) => TILES.find((x) => x.label === l);
@@ -1389,22 +1574,42 @@ function StatTiles() {
   const covered = new Set(["Top speed", "Harsh events", "Trips", "Tyres"]);
   const rest = STATS.filter((x) => !covered.has(x.label));
   const head = { fontSize: 13, fontWeight: 600, color: theme.text.tertiary } as const;
+  if (DESK && items) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+        <HeadRow title="Driving and car stats"><RangePills v={rng} set={setRng} /></HeadRow>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: 8 }}>
+          {items.map((s, i) => {
+            const color = s.flag ? "#F2994A" : ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
+            return (
+              <div key={s.label} style={{ borderRadius: 14, padding: "8px 10px 9px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{s.label}</span>
+                <span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{s.value}</span>
+                <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "17px" }}>{s.note}</span>
+                {s.flag && <span style={{ alignSelf: "flex-start", marginTop: 4, fontSize: 13, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#F2994A", color: "#1F2933" }}>{s.flag}</span>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 10, minWidth: 0 }}>
       {pairs.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${NARROW ? 3 : pairs.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: 10 }}>
           {pairs.map((p, i) => {
             const color = ACCENTS[i % ACCENTS.length] ?? "#2F80ED";
             return (
-              <div key={p.label} style={{ borderRadius: 14, padding: DESK ? "8px 10px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 4, minWidth: 0, boxSizing: "border-box" }}>
+              <div key={p.label} style={{ borderRadius: 14, padding: "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 4, minWidth: 0, boxSizing: "border-box" }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{p.label}</span>
                 <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
                   <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                    <span style={{ fontSize: DESK ? 17 : 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{p.wk}</span>
+                    <span style={{ fontSize: 18, fontWeight: 700, color: theme.text.primary, lineHeight: "22px" }}>{p.wk}</span>
                     <span style={head}>{w!.label}</span>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                    <span style={{ fontSize: DESK ? 17 : 18, fontWeight: 700, color: theme.text.secondary, lineHeight: "22px" }}>{p.all}</span>
+                    <span style={{ fontSize: 18, fontWeight: 700, color: theme.text.secondary, lineHeight: "22px" }}>{p.all}</span>
                     <span style={head}>overall</span>
                   </div>
                 </div>
@@ -1413,13 +1618,13 @@ function StatTiles() {
           })}
         </div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: DESK ? `repeat(${NARROW ? Math.min(3, rest.length) : rest.length}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: DESK ? 8 : 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 160px), 1fr))", gap: 10 }}>
         {rest.map((s, i) => {
           const color = s.flag ? "#F2994A" : ACCENTS[(i + pairs.length) % ACCENTS.length] ?? "#2F80ED";
           return (
-            <div key={s.label} style={{ borderRadius: 14, padding: DESK ? "8px 8px 9px" : "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
+            <div key={s.label} style={{ borderRadius: 14, padding: "10px 12px", background: color + "14", border: `2px solid ${color}`, display: "flex", flexDirection: "column", gap: 3, minWidth: 0, boxSizing: "border-box" }}>
               <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary }}>{s.label}</span>
-              <span style={{ fontSize: DESK ? 18 : 20, fontWeight: 700, color: theme.text.primary, lineHeight: DESK ? "22px" : "24px" }}>{s.value}</span>
+              <span style={{ fontSize: 20, fontWeight: 700, color: theme.text.primary, lineHeight: "24px" }}>{s.value}</span>
               <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "17px" }}>{s.note}</span>
               {s.flag && <span style={{ alignSelf: "flex-start", marginTop: 4, fontSize: 13, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#F2994A", color: "#1F2933" }}>{s.flag}</span>}
             </div>
@@ -1495,7 +1700,9 @@ const DOW3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function RestPanel() {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
+  const [rng, setRng] = useState<Rng>("week");
   const [mode, setMode] = useState<"latest" | "longest" | "all">("latest");
+  const sum = rng === "max" ? REST_SUM : periodOf(rng).rests;
   const rows = DESK
     ? (mode === "longest"
       ? [...RESTS].sort((a, b) => b[2] - a[2] || b[0].localeCompare(a[0])).slice(0, 10)
@@ -1503,18 +1710,21 @@ function RestPanel() {
     : [...RESTS].reverse().slice(0, mode === "all" ? RESTS.length : 8);
   const maxMin = Math.max(...RESTS.map((r) => r[2]));
   const bar = dark ? "#4FC3F7" : "#0288D1";
+  const nums = [
+    { label: "Rests", value: `${sum.rests}`, note: "≥ 10 min, likely aircon", color: "#00A3B4" },
+    { label: "Time", value: `${sum.hours} h`, note: "parked & awake", color: "#2F80ED" },
+    { label: "Energy", value: `${sum.kwh} kWh`, note: "from the pack", color: "#27AE60" },
+    { label: "Cost", value: `S$${sum.sgd.toFixed(2)}`, note: "at S$0.58/kWh", color: "#EB5757" },
+    { label: "Avg draw", value: `${sum.avgKw ?? "–"} kW`, note: "standby ≈ 0.2–0.3 kW", color: "#9B51E0" },
+  ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined, overflow: DESK ? "hidden" : undefined }}>
-      <div style={{ flex: "none" }}>
-        <MetricTiles cols={DESK ? 5 : undefined} items={[
-          { label: "Rests", value: `${REST_SUM.rests}`, note: "≥ 10 min, likely aircon", color: "#00A3B4" },
-          { label: "Time", value: `${REST_SUM.hours} h`, note: "parked & awake", color: "#2F80ED" },
-          { label: "Energy", value: `${REST_SUM.kwh} kWh`, note: "from the pack", color: "#27AE60" },
-          { label: "Cost", value: `S$${REST_SUM.sgd.toFixed(2)}`, note: "at S$0.58/kWh", color: "#EB5757" },
-          { label: "Avg draw", value: `${REST_SUM.avgKw} kW`, note: "standby ≈ 0.2–0.3 kW", color: "#9B51E0" },
-        ]} />
+      <div style={{ flex: "none", display: "flex", flexDirection: "column", gap: DESK ? 8 : 10, minWidth: 0 }}>
+        {DESK && <HeadRow title="Resting with aircon"><RangePills v={rng} set={setRng} /></HeadRow>}
+        {!DESK && <RangePills v={rng} set={setRng} />}
+        <MetricTiles cols={DESK ? 5 : undefined} items={nums} />
       </div>
-      <div style={{ flex: "none" }}>
+      <div style={{ flex: "none", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, minWidth: 0, paddingTop: DESK ? 4 : 0, borderTop: DESK ? `1px solid ${theme.border.subtle}` : undefined }}>
         {DESK
           ? <Pills<"latest" | "longest"> options={[{ value: "latest", label: "Latest 10" }, { value: "longest", label: "Longest 10" }]} value={mode === "longest" ? "longest" : "latest"} onChange={(v: "latest" | "longest") => setMode(v)} />
           : <Pills<"latest" | "all"> options={[{ value: "latest", label: "Latest 8" }, { value: "all", label: `All ${RESTS.length}` }]} value={mode === "all" ? "all" : "latest"} onChange={(v: "latest" | "all") => setMode(v)} />}
@@ -1587,7 +1797,7 @@ function TyrePanel() {
   const ok = tyreState(9, dark).color, amber = tyreState(TYRE_OK - 0.05, dark).color, red = tyreState(0, dark).color;
   const { ref, w, h } = useWidth();
   // car image (870x1596, user's SVG rasterised 3x) at ~48% of the panel; wheel boxes in % of the image (SVG viewBox 290x532)
-  const carWByW = DESK ? Math.min(NARROW ? 160 : 220, Math.round((w || 480) * (NARROW ? 0.26 : 0.30))) : Math.round((w || 360) * 0.48);
+  const carWByW = DESK ? Math.min(NARROW ? 160 : 180, Math.round((w || 480) * (NARROW ? 0.26 : 0.32))) : Math.round((w || 360) * 0.48);
   const carHByW = Math.round(carWByW * 1596 / 870);
   const carHMax = DESK && h > 100 ? Math.max(180, h - 80) : carHByW;
   const carH = Math.min(carHByW, carHMax);
@@ -1616,15 +1826,15 @@ function TyrePanel() {
           const ink = st.warn ? st.color : theme.text.primary;
           return (
             <div key={t.k} style={{ gridColumn: t.left ? 1 : 3, gridRow: t.row, alignSelf: t.row === 1 ? "start" : "end", display: "flex", flexDirection: t.left ? "row-reverse" : "row", alignItems: "center", justifyContent: "flex-start", gap: DESK ? 8 : 0, textAlign: t.left ? "right" : "left", minWidth: 0, paddingTop: t.row === 1 ? Math.round(carH * 0.13) : 0, paddingBottom: t.row === 2 ? Math.round(carH * 0.17) : 0 }}>
-              <div style={{ display: "flex", flexDirection: "column", alignItems: t.left ? "flex-end" : "flex-start", minWidth: 0 }}>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: t.left ? "flex-end" : "flex-start", minWidth: 0, gap: 4 }}>
               <span style={{ fontSize: 13, lineHeight: "16px", color: st.warn ? st.color : theme.text.secondary, whiteSpace: "nowrap" }}>{st.warn ? `⚠ ${t.a}` : t.a}<br />{t.b}</span>
               <span style={{ marginTop: 4, color: ink, whiteSpace: "nowrap" }}>
                 <span style={{ fontSize: numFs, fontWeight: 700, lineHeight: `${numFs + 4}px`, fontVariantNumeric: "tabular-nums" }}>{v.toFixed(2)}</span>
                 <span style={{ fontSize: 14, marginLeft: 3, color: st.warn ? st.color : theme.text.secondary }}>bar</span>
               </span>
               <span style={{ fontSize: 15, fontWeight: 600, color: st.warn ? st.color : theme.text.secondary, fontVariantNumeric: "tabular-nums" }}>{`${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(2)}`}</span>
+              {DESK && !NARROW && first && last && <TyreSpark vals={TYRE_COLD.map((r) => r[t.i])} color={st.color} start={first[0]} end={last[0]} />}
               </div>
-              {DESK && side >= 200 && first && last && <TyreSpark vals={TYRE_COLD.map((r) => r[t.i])} color={st.color} start={first[0]} end={last[0]} />}
             </div>
           );
         })}
@@ -1985,7 +2195,7 @@ export default function Dashboard() {
     soh: <Section key="soh" heading="Battery health"><SohPanel /></Section>,
     soc: <Section key="soc" heading="Charge & Discharge"><SocChart /></Section>,
     heat: <Section key="heat" heading="Driving Heatmap"><DriveHeatmap /></Section>,
-    trips: <Section key="trips" heading="Trips"><TripList /></Section>,
+    trips: <Section key="trips" heading="Top 10 Trips"><TripList /></Section>,
     rest: <Section key="rest" heading="Resting with aircon"><RestPanel /></Section>,
     tyre: <Section key="tyre" heading="Tyre pressure"><TyrePanel /></Section>,
     charges: <Section key="charges" heading="Charging sessions"><ChargeCards /></Section>,
@@ -2040,7 +2250,7 @@ export default function Dashboard() {
             <div style={framed}><Section fill><DriveHeatmap /></Section></div>
             <div style={{ minWidth: 0, minHeight: 0, display: "grid", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap }}>
               <div style={framed}>{fill("Daily distance", <DistanceCalendar />)}</div>
-              <div style={framed}>{fill("Efficiency by speed", <SpeedBands />)}</div>
+              <div style={framed}><Section fill><SpeedBands /></Section></div>
             </div>
           </div>
         </DeskWin>
@@ -2054,13 +2264,13 @@ export default function Dashboard() {
         <DeskWin>
           {/* screen 4 = as live on main (3d449e4) */}
           <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap }}>
-            <div style={framed}>{fill("Resting with aircon", <RestPanel />)}</div>
+            <div style={framed}><Section fill><RestPanel /></Section></div>
             <div style={framed}><Section fill><TripList /></Section></div>
           </div>
         </DeskWin>
         <DeskWin>
           <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap }}>
-            <div style={{ ...framed, height: "auto", flex: "none" }}><Section heading="Driving and car stats"><StatTiles /></Section></div>
+            <div style={{ ...framed, height: "auto", flex: "none" }}><Section fill><StatTiles /></Section></div>
             <div style={framed}>{fill("Insights", <InsightsBlock />)}</div>
           </div>
         </DeskWin>
