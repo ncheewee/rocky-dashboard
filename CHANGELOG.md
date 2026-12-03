@@ -2,6 +2,9 @@
 
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
+## 2026-12-03
+- [grok] Desktop: Week / Month / Max chips; Week/Month charts pan on the x-axis; tile sparks only on Month (last 4 weeks) and Max; heatmap 23:00 row inset; charging kW | maplet side by side on every desktop height. Phone unchanged.
+
 ## 2026-12-02
 - [grok] Desktop: tile and stats labels stay the same on week / month / max; heatmap Duration chip, 23:00 row visible, no desktop heatmap/calendar legends; 100+ speed band on last month; Window 3 cards capped and driving style left/right like 1440. Phone unchanged.
 - [grok] Desktop: 4×2 tiles with WoW beside the value and Last week / Last month / Max to the right; health chip off the line; calendar km bottom-right; speed / rest / stats period chips; Top 10 Trips; Window 3 and 5 use the 1440 composition on 1080. Phone unchanged.

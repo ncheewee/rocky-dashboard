@@ -30,7 +30,7 @@ const ACCENTS = ["#2F80ED", "#27AE60", "#F2994A", "#9B51E0", "#EB5757", "#00A3B4
 const FS = 14;
 
 // Desktop layout switch (23 Nov): set by App from the frame size each render; phones (< 1024 px) keep the original single-column layout untouched
-// NARROW = laptop/small-desktop width (4×2 tiles, one charging card). SHORT = short viewport (hide sparks, tighter chrome).
+// NARROW = laptop/small-desktop width (4×2 tiles, one charging card). SHORT = short viewport (tighter chrome).
 let DESK = false;
 let NARROW = false;
 let SHORT = false;
@@ -290,11 +290,74 @@ const n1 = (v: number | null | undefined, unit = "") => (v == null ? "–" : `${
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 type Rng = "week" | "month" | "max";
-const RNG_OPTS: { value: Rng; label: string }[] = [{ value: "week", label: "Last week" }, { value: "month", label: "Last month" }, { value: "max", label: "Max" }];
+const RNG_OPTS: { value: Rng; label: string }[] = [{ value: "week", label: "Week" }, { value: "month", label: "Month" }, { value: "max", label: "Max" }];
 function rngDates(r: Rng): [string, string] {
   if (r === "week" && LAST_WK) return [LAST_WK.from, LAST_WK.to];
   if (r === "month") { const f = isoDay(utc(TODAY) - 29 * 86400000); return [f < START_DATE ? START_DATE : f, TODAY]; }
   return [START_DATE, TODAY];
+}
+function shiftDates(r: Rng, shift: number): [string, string] {
+  if (r === "max") return [START_DATE, TODAY];
+  if (r === "week") {
+    if (!WEEKS.length) return rngDates("week");
+    const i = Math.max(0, WEEKS.length - 1 - Math.max(0, shift));
+    const w = WEEKS[i];
+    return w ? [w.from, w.to] : rngDates("week");
+  }
+  const end = isoDay(utc(TODAY) - Math.max(0, shift) * 30 * 86400000);
+  const start0 = isoDay(utc(end) - 29 * 86400000);
+  return [start0 < START_DATE ? START_DATE : start0, end < START_DATE ? START_DATE : end];
+}
+function maxShift(r: Rng): number {
+  if (r === "max") return 0;
+  if (r === "week") return Math.max(0, WEEKS.length - 1);
+  const span = Math.round((utc(TODAY) - utc(START_DATE)) / 86400000) + 1;
+  return Math.max(0, Math.ceil(span / 30) - 1);
+}
+function daysIn(from: string, to: string): Day[] {
+  return DATA.DAILY.filter((d) => d.date >= from && d.date <= to);
+}
+function useChartRange() {
+  const [rng, setRng] = useState<Rng>("week");
+  const [shift, setShift] = useState(0);
+  const cap = maxShift(rng);
+  useEffect(() => { setShift(0); }, [rng]);
+  const s = Math.min(Math.max(0, shift), cap);
+  const [from, to] = shiftDates(rng, s);
+  const go = (dir: -1 | 1) => setShift((x) => Math.min(cap, Math.max(0, x - dir)));
+  return { rng, setRng, shift: s, cap, from, to, go, pan: rng !== "max" && cap > 0 };
+}
+function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boolean, canRight: boolean) {
+  const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
+  const onPointerDown = (e: { pointerId: number; clientX: number; clientY: number; pointerType: string; button: number }) => {
+    if (!enabled || (e.pointerType === "mouse" && e.button !== 0)) return;
+    drag.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now(), mode: "pending" };
+  };
+  const onPointerMove = (e: { pointerId: number; clientX: number; clientY: number; currentTarget: HTMLDivElement }) => {
+    const s = drag.current;
+    if (!enabled || s.id !== e.pointerId || s.mode === "none") return;
+    const ddx = e.clientX - s.x0, ddy = e.clientY - s.y0;
+    if (s.mode === "pending") {
+      if (Math.abs(ddx) > 8 && Math.abs(ddx) > Math.abs(ddy)) {
+        s.mode = "drag";
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      } else if (Math.abs(ddy) > 8) s.mode = "none";
+    }
+  };
+  const onPointerUp = (e: { pointerId: number; clientX: number }) => {
+    const s = drag.current;
+    if (!enabled || s.id !== e.pointerId) return;
+    const was = s.mode === "drag";
+    drag.current = { ...s, id: -1, mode: "none" };
+    if (!was) return;
+    const ddx = e.clientX - s.x0;
+    const fast = Math.abs(ddx) / Math.max(1, Date.now() - s.t0) > 0.5 && Math.abs(ddx) > 30;
+    if (Math.abs(ddx) <= 48 && !fast) return;
+    const dir: -1 | 1 = ddx < 0 ? 1 : -1;
+    if ((dir < 0 && !canLeft) || (dir > 0 && !canRight)) return;
+    go(dir);
+  };
+  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, style: enabled ? { touchAction: DESK ? "pan-x" as "pan-x" : "pan-y" as "pan-y", userSelect: "none" as "none" } : {} };
 }
 function prevDates(r: Rng): [string, string] | null {
   if (r === "max") return null;
@@ -417,11 +480,12 @@ function speedFor(r: Rng): SpeedBin[] {
     return { ...s, band, eff: s.eff != null ? s.eff : (hasKm ? overall?.eff ?? null : null) };
   });
 }
-function periodTiles(r: Rng): TileV[] {
+function periodTiles(r: Rng, sparkSrc?: Week[]): TileV[] {
   const w = periodOf(r), p = prevOf(r);
   const vs = p ? `vs ${p.label}` : "";
   const delta = (cur: number | null | undefined, prev: number | null | undefined, better: "lower" | "higher" | "none", unit: "pct" | "pt" = "pct") => wow(cur, prev, better, unit);
-  const spark = (f: (w: Week) => number | null | undefined) => WEEKS.length > 1 ? WEEKS.map((wk) => ({ v: f(wk) ?? null, partial: wk.partial })) : undefined;
+  const sparkWeeks = sparkSrc ?? (r === "week" ? [] : r === "month" ? WEEKS.slice(-4) : WEEKS);
+  const spark = (f: (w: Week) => number | null | undefined) => sparkWeeks.length > 1 ? sparkWeeks.map((wk) => ({ v: f(wk) ?? null, partial: wk.partial })) : undefined;
   return [
     { icon: "route", color: "#2F80ED", value: `${n1(w.km)} km`, label: "Driven", note: `${w.label} · ${w.km == null ? "–" : Math.round(w.km / w.days)} km a day`, delta: delta(w.km, p?.km, "none"), spark: spark((wk) => wk.km), detail: [`${w.label}`, p ? `${p.km} km ${vs}` : ""] },
     { icon: "bolt", color: "#00A3B4", value: n1(w.kwh100), unit: "kWh/100 km", label: "Efficiency", note: w.kwh100All != null ? `measured · ${n1(w.kwh100All)} incl. parked` : "measured driving", delta: delta(w.kwh100, p?.kwh100, "lower"), spark: spark((wk) => wk.kwh100), detail: [`driving ${n1(w.kwh100)}`, p ? `${n1(p.kwh100)} ${vs}` : ""] },
@@ -433,7 +497,7 @@ function periodTiles(r: Rng): TileV[] {
     { icon: "plug", color: "#EB5757", value: `S$${w.spend.toFixed(2)}`, label: "Spent charging", note: `${w.kwhBilled} kWh · ${w.charges} session${w.charges === 1 ? "" : "s"}`, delta: delta(w.spend, p?.spend, "none"), spark: spark((wk) => wk.spend), detail: [w.sites.join(" · "), p ? `S$${p.spend.toFixed(2)} ${vs}` : ""].filter(Boolean) },
   ];
 }
-function weekTiles(): TileV[] { return periodTiles("week"); }
+function weekTiles(): TileV[] { return periodTiles("week", WEEKS); }
 // ---- Overall tiles: the overall value + a weekly sparkline (partial weeks drawn hollow) ----
 function allTiles(): TileV[] {
   const ser = (f: (w: Week) => number | null | undefined) => WEEKS.map((w) => ({ v: f(w) ?? null, partial: w.partial }));
@@ -685,7 +749,7 @@ function SohPanel() {
   const w8 = full ? { x: x(t8), y: y(70) } : null;
   const wd = w8 ? `M${wx0},${wy0} L${w8.x},${w8.y} L${wx1},${wy1}` : `M${wx0},${wy0} L${wx1},${wy1}`;
   const sohPills = (
-    <Pills<"month" | "year" | "max"> options={[{ value: "month", label: "Last month" }, { value: "year", label: "Last 1 year" }, { value: "max", label: "Max" }]} value={view} onChange={(v: "month" | "year" | "max") => setView(v)} />
+    <Pills<"month" | "year" | "max"> options={[{ value: "month", label: "Month" }, { value: "year", label: "Last 1 year" }, { value: "max", label: "Max" }]} value={view} onChange={(v: "month" | "year" | "max") => setView(v)} />
   );
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
@@ -885,11 +949,11 @@ function socSlice(from: string, to: string) {
 }
 function SocChart() {
   const theme = useGrokTheme();
-  const [rng, setRng] = useState<Rng>("week");
-  const [sFrom, sTo] = rngDates(rng);
+  const { rng, setRng, shift, cap, from: sFrom, to: sTo, go, pan } = useChartRange();
   const { days: sDays, pts: sPts } = socSlice(sFrom, sTo);
   const sT0 = sFrom;
-  const rngPills = <Pills<Rng> options={RNG_OPTS} value={rng} onChange={(v: Rng) => setRng(v)} />;
+  const rngPills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
+  const panH = useRangePan(pan, go, shift < cap, shift > 0);
   const { ref, w, h } = useWidth();
   const narrow = w < 560;
   const H = DESK ? Math.max(1, h) : narrow ? 262 : 312;
@@ -925,7 +989,7 @@ function SocChart() {
       <ChartLegend items={socLegend} />
       </div>
       )}
-      <div ref={ref} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
+      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery charge over time">
             {(DESK ? [0, 50, 100] : [0, 25, 50, 75, 100]).map((v) => (
@@ -989,9 +1053,9 @@ function SiteMap({ site }: { site?: string }) {
   const tiles = SITE_TILES[site];
   const side = Math.max(w, h, 1);
   const blob = Math.round(Math.min(w, h) * 0.58);
-  const show = w > 0 && h > 48;
+  const show = w > 0 && h > 40;
   return (
-    <div ref={ref} style={{ flex: DESK ? "0 1 88px" : "1 1 50%", maxHeight: DESK ? 88 : undefined, width: "100%", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap: 2, pointerEvents: "none", overflow: "hidden" }}>
+    <div ref={ref} style={{ flex: DESK ? "1 1 38%" : "1 1 50%", maxWidth: DESK ? "46%" : undefined, width: DESK ? undefined : "100%", minWidth: DESK ? 100 : 0, minHeight: 0, alignSelf: "stretch", display: "flex", flexDirection: "column", gap: 2, pointerEvents: "none", overflow: "hidden" }}>
       {show && tiles && (
         <div aria-hidden="true" style={{ position: "relative", flex: 1, minHeight: 0, borderRadius: 8, overflow: "hidden", border: `1px solid ${theme.border.subtle}`, background: theme.bg.subtle }}>
           {w > 0 && h > 0 && (
@@ -1116,8 +1180,8 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
                 </span>
               </div>
             </div>
-            <div style={{ flex: DESK ? "1 1 0" : undefined, minHeight: DESK ? 80 : undefined, display: "flex", flexDirection: "column", gap: 8, minWidth: 0, overflow: DESK ? "hidden" : undefined }}>
-              <div style={{ flex: DESK ? "1 1 50%" : undefined, minWidth: 0, minHeight: DESK ? 56 : undefined, display: "flex", gap: 8 }}>
+            <div style={{ flex: DESK ? "1 1 0" : undefined, minHeight: DESK ? 80 : undefined, display: "flex", flexDirection: DESK ? "row" : "column", gap: 8, minWidth: 0, overflow: DESK ? "hidden" : undefined, alignItems: "stretch" }}>
+              <div style={{ flex: DESK ? "1 1 58%" : undefined, minWidth: 0, minHeight: DESK ? 56 : undefined, display: "flex", gap: 8 }}>
               <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
               <svg width="100%" height={DESK ? "100%" : 44} viewBox="0 0 100 30" preserveAspectRatio="none" aria-label="Charging power profile" role="img" style={{ display: "block", flex: DESK ? 1 : undefined, minHeight: DESK ? 56 : 44 }}>
                 {cov < 1 && <rect x={cov * 100} y={0} width={100 - cov * 100} height={30} fill={theme.border.subtle} fillOpacity={0.6} />}
@@ -1142,7 +1206,7 @@ function ChargeCards({ swipe = false, wide = false }: { swipe?: boolean; wide?: 
                 </div>
               )}
               </div>
-              {DESK && !SHORT && <SiteMap site={ch.site} />}
+              {DESK && <SiteMap site={ch.site} />}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: DESK ? "repeat(4, minmax(0, 1fr))" : "repeat(2, minmax(0, 1fr))", gap: "6px 12px", width: "100%", maxWidth: "100%", margin: DESK ? "0 auto" : undefined, boxSizing: "border-box", flex: "none" }}>
               {stats.map(([k, v]) => (
@@ -1369,8 +1433,10 @@ function DriveHeatmap() {
             <div style={{ height: DATE_H, flex: "none" }} />
             <div style={{ ...head, height: TOT_H, lineHeight: `${TOT_H}px`, textAlign: "right", paddingRight: 4, fontWeight: 700, color: theme.text.secondary, flex: "none" }}>{mode === "eff" ? "day" : mode === "min" ? "min" : mode}</div>
             {sep(-3)}
-            <div style={DESK ? { ...hourGrid, flex: 1 } : { position: "relative", height: colHPhone }}>
-              {hours.map((h, k) => <div key={`h${h}`} style={DESK ? { ...head, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", paddingRight: 4, lineHeight: "14px" } : { ...head, position: "absolute", right: 4, top: k * step, lineHeight: "14px" }}>{pad(h)}</div>)}
+            <div style={{ flex: DESK ? 1 : undefined, minHeight: DESK ? 0 : undefined, display: DESK ? "flex" : undefined, flexDirection: "column", paddingBottom: DESK ? 12 : 0 }}>
+              <div style={DESK ? { ...hourGrid, flex: 1 } : { position: "relative", height: colHPhone }}>
+                {hours.map((h, k) => <div key={`h${h}`} style={DESK ? { ...head, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", paddingRight: 4, lineHeight: "14px" } : { ...head, position: "absolute", right: 4, top: k * step, lineHeight: "14px" }}>{pad(h)}</div>)}
+              </div>
             </div>
           </div>
           <div style={{ position: "relative", overflow: "hidden", minWidth: 0, minHeight: 0, height: DESK ? "100%" : undefined }}>
@@ -1390,7 +1456,9 @@ function DriveHeatmap() {
                       ))}
                     </div>
                     {sep(0)}
-                    <div style={{ ...grid7, flex: DESK ? 1 : undefined, minHeight: 0 }}>{cells(ds)}</div>
+                    <div style={{ flex: DESK ? 1 : undefined, minHeight: 0, display: DESK ? "flex" : undefined, flexDirection: "column", paddingBottom: DESK ? 12 : 0 }}>
+                      <div style={{ ...grid7, flex: DESK ? 1 : undefined, minHeight: 0, height: DESK ? "100%" : undefined }}>{cells(ds)}</div>
+                    </div>
                   </div>
                 );
               })}
@@ -2010,11 +2078,10 @@ function StylePanel() {
 }
 
 
-// ---- screen 1 top row: Last week / Last month / Max (panel chips) ----
+// ---- screen 1 top row: Week / Month / Max (panel chips) ----
 // Distance & Energy: per-day clusters of km (left axis) and kWh USED driving (bars, XPENG, not kWh charged),
 // efficiency line overlays the bars on the right axis (tight kWh/100 km range). Daily bars; weeks only if a day would be < 16 px wide.
 type DRow = { label: string; km: number | null; used: number | null; eff: number | null; partial?: boolean };
-function rangeDays(r: Rng): Day[] { const [f, t] = rngDates(r); return DATA.DAILY.filter((d) => d.date >= f && d.date <= t); }
 function tightAxis(vals: number[]): [number, number] {
   if (!vals.length) return [0, 1];
   const lo0 = Math.min(...vals), hi0 = Math.max(...vals), pad = Math.max(0.4, (hi0 - lo0) * 0.12);
@@ -2022,26 +2089,44 @@ function tightAxis(vals: number[]): [number, number] {
   return [Math.floor((lo0 - pad) / st) * st, Math.ceil((hi0 + pad) / st) * st];
 }
 const fmt1 = (v: number) => (Math.round(v * 10) / 10).toString();
-function RangePills({ v, set }: { v: Rng; set: (r: Rng) => void }) {
-  return <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} />;
+function RangePills({ v, set, shift = 0, cap = 0, onShift }: { v: Rng; set: (r: Rng) => void; shift?: number; cap?: number; onShift?: (dir: -1 | 1) => void }) {
+  const theme = useGrokTheme();
+  const pan = v !== "max" && cap > 0 && onShift;
+  const arrow = (dir: -1 | 1) => {
+    const dis = dir < 0 ? shift >= cap : shift <= 0;
+    return (
+      <button type="button" aria-label={dir < 0 ? "Older" : "Newer"} disabled={dis} onClick={() => onShift!(dir)} style={{ width: 32, height: 32, borderRadius: 999, border: `1px solid ${theme.border.default}`, background: "transparent", color: theme.text.primary, opacity: dis ? 0.3 : 1, fontSize: 20, fontWeight: 700, lineHeight: "18px", cursor: dis ? "default" : "pointer", fontFamily: "inherit", padding: 0 }}>{dir < 0 ? "‹" : "›"}</button>
+    );
+  };
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+      {pan && arrow(-1)}
+      <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} />
+      {pan && arrow(1)}
+    </div>
+  );
 }
 function ComboPanel() {
   const theme = useGrokTheme();
   const c = theme.dataviz.categorical;
   const dark = isDarkTheme(theme);
   const effC = dark ? "#4FD1DC" : "#007C89";
-  const [rng, setRng] = useState<Rng>("week");
+  const { rng, setRng, shift, cap, from, to, go, pan } = useChartRange();
   const { ref, w, h } = useWidth();
+  const panH = useRangePan(pan, go, shift < cap, shift > 0);
   const narrow = w < 560;
-  const days = rangeDays(rng);
+  const days = daysIn(from, to);
   const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const MONS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const L = 44, R = 46, T = DESK ? 10 : 16, B = 30;
   const pw = Math.max(10, w - L - R);
   const weekly = days.length > 0 && pw / days.length < 16;
-  const dayRow = (d: Day): DRow => {
+  const dayRow = (d: Day, i: number): DRow => {
     const dt = new Date(utc(d.date));
     const used = d.kwhUsed ?? null;
-    return { label: rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : `${dt.getUTCDate()}`, km: d.km, used, eff: used != null && (d.km ?? 0) >= 1 ? Math.round((used / (d.km as number)) * 1000) / 10 : null };
+    const md = `${dt.getUTCDate()} ${MONS3[dt.getUTCMonth()] ?? ""}`;
+    const lab = rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : (i === 0 || dt.getUTCDate() === 1 ? md : `${dt.getUTCDate()}`);
+    return { label: lab, km: d.km, used, eff: used != null && (d.km ?? 0) >= 1 ? Math.round((used / (d.km as number)) * 1000) / 10 : null };
   };
   const rows: DRow[] = weekly
     ? WEEKS.filter((wk) => days.some((d) => d.date >= wk.from && d.date <= wk.to)).map((wk) => {
@@ -2068,7 +2153,7 @@ function ComboPanel() {
     { kind: "line" as const, color: effC, label: "kWh/100 km" },
     ...(rows.some((r) => r.partial) ? [{ kind: "bar" as const, color: c[0] + "59", label: "partial week" }] : []),
   ];
-  const pills = <RangePills v={rng} set={setRng} />;
+  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
@@ -2078,7 +2163,7 @@ function ComboPanel() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}<ChartLegend items={legend} /></div>
       )}
-      <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
+      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Distance, energy used and efficiency per day">
             {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
@@ -2123,14 +2208,18 @@ function SpendChart() {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
   const costC = dark ? "#FFB066" : "#C25E00";
-  const [rng, setRng] = useState<Rng>("week");
+  const { rng, setRng, shift, cap, from, to, go, pan } = useChartRange();
   const { ref, w, h } = useWidth();
+  const panH = useRangePan(pan, go, shift < cap, shift > 0);
   const narrow = w < 560;
-  const days = rangeDays(rng);
+  const days = daysIn(from, to);
   const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const rows = days.map((d) => {
+  const MONS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const rows = days.map((d, i) => {
     const dt = new Date(utc(d.date));
-    return { label: rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : `${dt.getUTCDate()}`, v: d.cost + d.costEst, est: d.costEst > 0 };
+    const md = `${dt.getUTCDate()} ${MONS3[dt.getUTCMonth()] ?? ""}`;
+    const lab = rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : (i === 0 || dt.getUTCDate() === 1 ? md : `${dt.getUTCDate()}`);
+    return { label: lab, v: d.cost + d.costEst, est: d.costEst > 0 };
   });
   const H = DESK ? Math.max(1, h) : narrow ? 240 : 280;
   const L = 52, R = 12, T = 24, B = 30;
@@ -2142,7 +2231,7 @@ function SpendChart() {
   const y = (v: number) => base - (v / yMax) * ph;
   const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
   const pending = rows.some((r) => r.est);
-  const pills = <RangePills v={rng} set={setRng} />;
+  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
@@ -2152,7 +2241,7 @@ function SpendChart() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}{pending && <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} />}</div>
       )}
-      <div ref={ref} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
+      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Charging spend per day">
             {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
