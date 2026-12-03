@@ -1,4 +1,4 @@
-import { Page, Section, Image, useState, useEffect, useRef, useGrokTheme } from "./kit";
+import { Page, Section, Image, useState, useEffect, useRef, useCallback, useGrokTheme } from "./kit";
 import type { ReactNode } from "react";
 import type { DashboardData, Day, Week, Note, Tile, Stat, SpeedBin, Trip, SohPoint } from "./data/types";
 import raw from "./data/dashboard.json";
@@ -296,6 +296,11 @@ function rngDates(r: Rng): [string, string] {
   if (r === "month") { const f = isoDay(utc(TODAY) - 29 * 86400000); return [f < START_DATE ? START_DATE : f, TODAY]; }
   return [START_DATE, TODAY];
 }
+function calMonth(anchor: string, delta: number): [string, string] {
+  const start = new Date(Date.UTC(Number(anchor.slice(0, 4)), Number(anchor.slice(5, 7)) - 1 + delta, 1));
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+  return [isoDay(start.getTime()), isoDay(end.getTime())];
+}
 function shiftDates(r: Rng, shift: number): [string, string] {
   if (r === "max") return [START_DATE, TODAY];
   if (r === "week") {
@@ -304,18 +309,32 @@ function shiftDates(r: Rng, shift: number): [string, string] {
     const w = WEEKS[i];
     return w ? [w.from, w.to] : rngDates("week");
   }
-  const end = isoDay(utc(TODAY) - Math.max(0, shift) * 30 * 86400000);
-  const start0 = isoDay(utc(end) - 29 * 86400000);
-  return [start0 < START_DATE ? START_DATE : start0, end < START_DATE ? START_DATE : end];
+  return calMonth(TODAY, -Math.max(0, shift));
 }
 function maxShift(r: Rng): number {
   if (r === "max") return 0;
   if (r === "week") return Math.max(0, WEEKS.length - 1);
-  const span = Math.round((utc(TODAY) - utc(START_DATE)) / 86400000) + 1;
-  return Math.max(0, Math.ceil(span / 30) - 1);
+  const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  return Math.max(0, months(TODAY) - months(START_DATE));
 }
-function daysIn(from: string, to: string): Day[] {
-  return DATA.DAILY.filter((d) => d.date >= from && d.date <= to);
+const DAY_MAP = new Map(DATA.DAILY.map((d) => [d.date, d]));
+function eachDate(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let t = utc(from); t <= utc(to); t += 86400000) out.push(isoDay(t));
+  return out;
+}
+function dayTitle(date: string): string {
+  const dt = new Date(utc(date));
+  const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${D3[dt.getUTCDay()] ?? ""} ${dt.getUTCDate()} ${M[dt.getUTCMonth()] ?? ""}`;
+}
+function axisLabel(date: string, i: number, rng: Rng, narrow: boolean): string {
+  const dt = new Date(utc(date));
+  const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const M = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const md = `${dt.getUTCDate()} ${M[dt.getUTCMonth()] ?? ""}`;
+  return rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : (i === 0 || dt.getUTCDate() === 1 ? md : `${dt.getUTCDate()}`);
 }
 function useChartRange() {
   const [rng, setRng] = useState<Rng>("week");
@@ -324,11 +343,12 @@ function useChartRange() {
   useEffect(() => { setShift(0); }, [rng]);
   const s = Math.min(Math.max(0, shift), cap);
   const [from, to] = shiftDates(rng, s);
-  const go = (dir: -1 | 1) => setShift((x) => Math.min(cap, Math.max(0, x - dir)));
+  const go = useCallback((dir: -1 | 1) => setShift((x) => Math.min(maxShift(rng), Math.max(0, x - dir))), [rng]);
   return { rng, setRng, shift: s, cap, from, to, go, pan: rng !== "max" && cap > 0 };
 }
-function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boolean, canRight: boolean) {
+function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boolean, canRight: boolean, box: { current: HTMLDivElement | null }) {
   const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
+  const dragOn = useRef(false);
   const onPointerDown = (e: { pointerId: number; clientX: number; clientY: number; pointerType: string; button: number }) => {
     if (!enabled || (e.pointerType === "mouse" && e.button !== 0)) return;
     drag.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now(), mode: "pending" };
@@ -340,6 +360,7 @@ function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boole
     if (s.mode === "pending") {
       if (Math.abs(ddx) > 8 && Math.abs(ddx) > Math.abs(ddy)) {
         s.mode = "drag";
+        dragOn.current = true;
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       } else if (Math.abs(ddy) > 8) s.mode = "none";
     }
@@ -349,6 +370,7 @@ function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boole
     if (!enabled || s.id !== e.pointerId) return;
     const was = s.mode === "drag";
     drag.current = { ...s, id: -1, mode: "none" };
+    dragOn.current = false;
     if (!was) return;
     const ddx = e.clientX - s.x0;
     const fast = Math.abs(ddx) / Math.max(1, Date.now() - s.t0) > 0.5 && Math.abs(ddx) > 30;
@@ -357,7 +379,24 @@ function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boole
     if ((dir < 0 && !canLeft) || (dir > 0 && !canRight)) return;
     go(dir);
   };
-  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, style: enabled ? { touchAction: DESK ? "pan-x" as "pan-x" : "pan-y" as "pan-y", userSelect: "none" as "none" } : {} };
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !enabled) return;
+    let acc = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      acc += e.deltaX;
+      if (Math.abs(acc) < 50) return;
+      const dir: -1 | 1 = acc > 0 ? 1 : -1;
+      acc = 0;
+      if ((dir < 0 && !canLeft) || (dir > 0 && !canRight)) return;
+      go(dir);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [enabled, go, canLeft, canRight, box]);
+  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, dragOn, style: enabled ? { touchAction: DESK ? "pan-x" as "pan-x" : "pan-y" as "pan-y", userSelect: "none" as "none", cursor: "grab" as const } : {} };
 }
 function prevDates(r: Rng): [string, string] | null {
   if (r === "max") return null;
@@ -952,9 +991,9 @@ function SocChart() {
   const { rng, setRng, shift, cap, from: sFrom, to: sTo, go, pan } = useChartRange();
   const { days: sDays, pts: sPts } = socSlice(sFrom, sTo);
   const sT0 = sFrom;
-  const rngPills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
-  const panH = useRangePan(pan, go, shift < cap, shift > 0);
+  const rngPills = <RangePills v={rng} set={setRng} />;
   const { ref, w, h } = useWidth();
+  const panH = useRangePan(pan, go, shift < cap, shift > 0, ref);
   const narrow = w < 560;
   const H = DESK ? Math.max(1, h) : narrow ? 262 : 312;
   const L = 46, R = 10, T = DESK ? 8 : 12, B = 46;
@@ -2081,7 +2120,7 @@ function StylePanel() {
 // ---- screen 1 top row: Week / Month / Max (panel chips) ----
 // Distance & Energy: per-day clusters of km (left axis) and kWh USED driving (bars, XPENG, not kWh charged),
 // efficiency line overlays the bars on the right axis (tight kWh/100 km range). Daily bars; weeks only if a day would be < 16 px wide.
-type DRow = { label: string; km: number | null; used: number | null; eff: number | null; partial?: boolean };
+type DRow = { date: string; label: string; km: number | null; used: number | null; eff: number | null; partial?: boolean };
 function tightAxis(vals: number[]): [number, number] {
   if (!vals.length) return [0, 1];
   const lo0 = Math.min(...vals), hi0 = Math.max(...vals), pad = Math.max(0.4, (hi0 - lo0) * 0.12);
@@ -2089,22 +2128,8 @@ function tightAxis(vals: number[]): [number, number] {
   return [Math.floor((lo0 - pad) / st) * st, Math.ceil((hi0 + pad) / st) * st];
 }
 const fmt1 = (v: number) => (Math.round(v * 10) / 10).toString();
-function RangePills({ v, set, shift = 0, cap = 0, onShift }: { v: Rng; set: (r: Rng) => void; shift?: number; cap?: number; onShift?: (dir: -1 | 1) => void }) {
-  const theme = useGrokTheme();
-  const pan = v !== "max" && cap > 0 && onShift;
-  const arrow = (dir: -1 | 1) => {
-    const dis = dir < 0 ? shift >= cap : shift <= 0;
-    return (
-      <button type="button" aria-label={dir < 0 ? "Older" : "Newer"} disabled={dis} onClick={() => onShift!(dir)} style={{ width: 32, height: 32, borderRadius: 999, border: `1px solid ${theme.border.default}`, background: "transparent", color: theme.text.primary, opacity: dis ? 0.3 : 1, fontSize: 20, fontWeight: 700, lineHeight: "18px", cursor: dis ? "default" : "pointer", fontFamily: "inherit", padding: 0 }}>{dir < 0 ? "‹" : "›"}</button>
-    );
-  };
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-      {pan && arrow(-1)}
-      <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} />
-      {pan && arrow(1)}
-    </div>
-  );
+function RangePills({ v, set }: { v: Rng; set: (r: Rng) => void }) {
+  return <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} />;
 }
 function ComboPanel() {
   const theme = useGrokTheme();
@@ -2113,28 +2138,25 @@ function ComboPanel() {
   const effC = dark ? "#4FD1DC" : "#007C89";
   const { rng, setRng, shift, cap, from, to, go, pan } = useChartRange();
   const { ref, w, h } = useWidth();
-  const panH = useRangePan(pan, go, shift < cap, shift > 0);
+  const panH = useRangePan(pan, go, shift < cap, shift > 0, ref);
+  const [tip, setTip] = useState<{ x: number; y: number; lines: string[] } | null>(null);
   const narrow = w < 560;
-  const days = daysIn(from, to);
-  const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const MONS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const L = 44, R = 46, T = DESK ? 10 : 16, B = 30;
   const pw = Math.max(10, w - L - R);
-  const weekly = days.length > 0 && pw / days.length < 16;
-  const dayRow = (d: Day, i: number): DRow => {
-    const dt = new Date(utc(d.date));
-    const used = d.kwhUsed ?? null;
-    const md = `${dt.getUTCDate()} ${MONS3[dt.getUTCMonth()] ?? ""}`;
-    const lab = rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : (i === 0 || dt.getUTCDate() === 1 ? md : `${dt.getUTCDate()}`);
-    return { label: lab, km: d.km, used, eff: used != null && (d.km ?? 0) >= 1 ? Math.round((used / (d.km as number)) * 1000) / 10 : null };
-  };
+  const slots = eachDate(from, to);
+  const weekly = rng === "max" && slots.length > 0 && pw / slots.length < 16;
   const rows: DRow[] = weekly
-    ? WEEKS.filter((wk) => days.some((d) => d.date >= wk.from && d.date <= wk.to)).map((wk) => {
-        const ds = days.filter((d) => d.date >= wk.start && d.date <= wk.end);
+    ? WEEKS.filter((wk) => wk.to >= from && wk.from <= to).map((wk) => {
+        const ds = DATA.DAILY.filter((d) => d.date >= wk.start && d.date <= wk.end && d.date >= from && d.date <= to);
         const km = ds.reduce((a, d) => a + (d.km ?? 0), 0), used = ds.reduce((a, d) => a + (d.kwhUsed ?? 0), 0);
-        return { label: wk.label.replace(/ [A-Z][a-z]{2}$/, ""), km, used: Math.round(used * 10) / 10, eff: km >= 1 ? Math.round((used / km) * 1000) / 10 : null, partial: wk.partial };
+        return { date: wk.from, label: wk.label.replace(/ [A-Z][a-z]{2}$/, ""), km, used: Math.round(used * 10) / 10, eff: km >= 1 ? Math.round((used / km) * 1000) / 10 : null, partial: wk.partial };
       })
-    : days.map(dayRow);
+    : slots.map((date, i) => {
+        const d = DAY_MAP.get(date);
+        const used = d?.kwhUsed ?? null;
+        const km = d?.km ?? null;
+        return { date, label: axisLabel(date, i, rng, narrow), km, used, eff: used != null && (km ?? 0) >= 1 ? Math.round((used / (km as number)) * 1000) / 10 : null };
+      });
   const H = DESK ? Math.max(1, h) : narrow ? 300 : 340;
   const ph = H - T - B, base = T + ph;
   const [eMin, eMax] = tightAxis(rows.map((r) => r.eff).filter((v): v is number => v != null));
@@ -2153,7 +2175,27 @@ function ComboPanel() {
     { kind: "line" as const, color: effC, label: "kWh/100 km" },
     ...(rows.some((r) => r.partial) ? [{ kind: "bar" as const, color: c[0] + "59", label: "partial week" }] : []),
   ];
-  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
+  const pills = <RangePills v={rng} set={setRng} />;
+  const onMove = (e: { pointerId: number; clientX: number; clientY: number; currentTarget: HTMLDivElement; pointerType: string }) => {
+    panH.onPointerMove(e);
+    if (!DESK || e.pointerType !== "mouse") return;
+    if (panH.dragOn.current) { setTip(null); return; }
+    const mx = e.clientX - e.currentTarget.getBoundingClientRect().left;
+    if (mx < L || mx > w - R || !rows.length) { setTip(null); return; }
+    const i = Math.max(0, Math.min(rows.length - 1, Math.floor((mx - L) / bw)));
+    const r = rows[i];
+    if (!r) { setTip(null); return; }
+    const yBar = Math.min(r.km != null && r.km > 0 ? yk(r.km) : base, r.used != null && r.used > 0 ? yu(r.used) : base, r.eff != null ? ye(r.eff) : base);
+    setTip({
+      x: cx(i),
+      y: yBar,
+      lines: [
+        weekly ? (r.partial ? `${r.label} (partial)` : r.label) : dayTitle(r.date),
+        `${r.km != null ? `${r.km} km` : "–"} · ${r.used != null ? `${r.used} kWh used` : "–"}`,
+        r.eff != null ? `${r.eff} kWh/100 km` : "–",
+      ],
+    });
+  };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
@@ -2163,7 +2205,7 @@ function ComboPanel() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}<ChartLegend items={legend} /></div>
       )}
-      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
+      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={onMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} onPointerLeave={() => setTip(null)} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Distance, energy used and efficiency per day">
             {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
@@ -2183,10 +2225,10 @@ function ComboPanel() {
             {rows.map((r, i) => {
               const kx = cx(i) - barW - 1, ux = cx(i) + 1;
               return (
-                <g key={`${r.label}-${i}`} opacity={r.partial ? 0.35 : 1}>
+                <g key={`${r.date}-${i}`} opacity={r.partial ? 0.35 : 1}>
                   {r.km != null && r.km > 0 && <rect x={kx} y={yk(r.km)} width={barW} height={base - yk(r.km)} rx={3} fill={c[0]} />}
                   {r.used != null && r.used > 0 && <rect x={ux} y={yu(r.used)} width={barW} height={base - yu(r.used)} rx={3} fill={c[1]} />}
-                  {(rows.length - 1 - i) % every === 0 && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+                  {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
                 </g>
               );
             })}
@@ -2198,6 +2240,7 @@ function ComboPanel() {
             ))}
           </svg>
         )}
+        {DESK && tip && <HoverTip x={tip.x} y={tip.y} boxW={w} boxH={H} lines={tip.lines} />}
       </div>
     </div>
   );
@@ -2210,16 +2253,12 @@ function SpendChart() {
   const costC = dark ? "#FFB066" : "#C25E00";
   const { rng, setRng, shift, cap, from, to, go, pan } = useChartRange();
   const { ref, w, h } = useWidth();
-  const panH = useRangePan(pan, go, shift < cap, shift > 0);
+  const panH = useRangePan(pan, go, shift < cap, shift > 0, ref);
   const narrow = w < 560;
-  const days = daysIn(from, to);
-  const D3 = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const MONS3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const rows = days.map((d, i) => {
-    const dt = new Date(utc(d.date));
-    const md = `${dt.getUTCDate()} ${MONS3[dt.getUTCMonth()] ?? ""}`;
-    const lab = rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : (i === 0 || dt.getUTCDate() === 1 ? md : `${dt.getUTCDate()}`);
-    return { label: lab, v: d.cost + d.costEst, est: d.costEst > 0 };
+  const slots = eachDate(from, to);
+  const rows = slots.map((date, i) => {
+    const d = DAY_MAP.get(date);
+    return { date, label: axisLabel(date, i, rng, narrow), v: d ? d.cost + d.costEst : 0, est: (d?.costEst ?? 0) > 0 };
   });
   const H = DESK ? Math.max(1, h) : narrow ? 240 : 280;
   const L = 52, R = 12, T = 24, B = 30;
@@ -2231,7 +2270,7 @@ function SpendChart() {
   const y = (v: number) => base - (v / yMax) * ph;
   const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
   const pending = rows.some((r) => r.est);
-  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
+  const pills = <RangePills v={rng} set={setRng} />;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
@@ -2241,7 +2280,7 @@ function SpendChart() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}{pending && <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} />}</div>
       )}
-      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
+      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
         {w > 0 && (!DESK || h > 0) && (
           <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Charging spend per day">
             {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
@@ -2251,12 +2290,12 @@ function SpendChart() {
               </g>
             ))}
             {rows.map((r, i) => (
-              <g key={`${r.label}-${i}`}>
+              <g key={`${r.date}-${i}`}>
                 {r.v > 0 && (r.est
                   ? <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC + "33"} stroke={costC} strokeWidth={1.5} strokeDasharray="4 3" />
                   : <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC} />)}
                 {r.v > 0 && <text x={cx(i)} y={y(r.v) - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={costC}>{`${r.est ? "≈" : ""}S$${r.v.toFixed(2)}`}</text>}
-                {(rows.length - 1 - i) % every === 0 && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+                {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
               </g>
             ))}
           </svg>

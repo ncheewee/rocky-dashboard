@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-03
+- [grok] Charts: pan by dragging the plot (arrows dropped); Month is a calendar 30/31-day axis even when incomplete; Distance & Energy hover chip restored. Phone unchanged.
 - [grok] Desktop: Week / Month / Max chips; Week/Month charts pan on the x-axis; tile sparks only on Month (last 4 weeks) and Max; heatmap 23:00 row inset; charging kW | maplet side by side on every desktop height. Phone unchanged.
 
 ## 2026-12-02
