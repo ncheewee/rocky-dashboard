@@ -366,8 +366,8 @@ function dayBand(from: string, to: string, L: number, pw: number) {
 function MonthAxis({ from, to, L, pw, T, ph, vLines = false }: { from: string; to: string; L: number; pw: number; T: number; ph: number; vLines?: boolean }) {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
-  const weFill = dark ? "#fcfcfc" : "#070707";
-  const weInk = vLines ? (dark ? "#C9A7F5" : "#6C3FA0") : (dark ? "#141414" : "#fcfcfc");
+  const weFill = "#c8c8c8";
+  const weInk = vLines ? (dark ? "#C9A7F5" : "#6C3FA0") : "#141414";
   const { days, n, bw, x0, cx } = dayBand(from, to, L, pw);
   const every = bw < 14 ? Math.max(1, Math.ceil(14 / bw)) : 1;
   const monthLabel = MN3[Number(from.slice(5, 7)) - 1] ?? "";
@@ -382,7 +382,7 @@ function MonthAxis({ from, to, L, pw, T, ph, vLines = false }: { from: string; t
           <g key={date}>
             {we && (vLines
               ? <rect x={x0(i)} y={T} width={bw} height={ph} fill="#9B51E0" fillOpacity={0.08} />
-              : <rect x={x0(i)} y={T} width={bw} height={ph + MONTH_AXIS_B} fill={weFill} />)}
+              : <rect x={x0(i)} y={T + ph} width={bw} height={MONTH_AXIS_B} fill={weFill} />)}
             {vLines && <line x1={x0(i)} x2={x0(i)} y1={T} y2={T + ph + 6} stroke={theme.border.default} />}
             {show && <text x={cx(i)} y={T + ph + 15} textAnchor="middle" fontSize={13} fill={we ? weInk : theme.text.tertiary}>{DOW1[wd]}</text>}
             {show && <text x={cx(i)} y={T + ph + 29} textAnchor="middle" fontSize={13} fontWeight={600} fill={we ? weInk : theme.text.secondary}>{dt.getUTCDate()}</text>}
