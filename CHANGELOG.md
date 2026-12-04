@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-04
+- [grok] Month views: no day verticals; weekend columns invert light/dark (dark type on light tiles). Phone unchanged.
 - [grok] Window 1 Month: all four charts share the Charge & Discharge x-axis (weekend columns, DOW + date, 13 px dates). Phone unchanged.
 - [grok] Chart ‹ › sit on the selected Week/Month (and Battery health Month/Year) chip: green when that direction can page, grey when it cannot. Phone unchanged.
 - [grok] Week/Month charts: ‹ › arrows (right greyed on the latest window) and a slide when paging. Battery health chips Month / Year / Max; Month and Year use calendar x-axis ranges. Phone unchanged.
