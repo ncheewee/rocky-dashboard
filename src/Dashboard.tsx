@@ -301,6 +301,10 @@ function calMonth(anchor: string, delta: number): [string, string] {
   const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
   return [isoDay(start.getTime()), isoDay(end.getTime())];
 }
+function calYear(anchor: string, delta: number): [string, string] {
+  const y = Number(anchor.slice(0, 4)) + delta;
+  return [`${y}-01-01`, `${y}-12-31`];
+}
 function shiftDates(r: Rng, shift: number): [string, string] {
   if (r === "max") return [START_DATE, TODAY];
   if (r === "week") {
@@ -344,18 +348,47 @@ function useChartRange() {
   const s = Math.min(Math.max(0, shift), cap);
   const [from, to] = shiftDates(rng, s);
   const go = useCallback((dir: -1 | 1) => setShift((x) => Math.min(maxShift(rng), Math.max(0, x - dir))), [rng]);
-  return { rng, setRng, shift: s, cap, from, to, go, pan: rng !== "max" && cap > 0 };
+  return { rng, setRng, shift: s, cap, from, to, go, pageable: rng !== "max" };
 }
-function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boolean, canRight: boolean, box: { current: HTMLDivElement | null }) {
-  const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
+const SLIDE_MS = 250;
+function useChartSlide(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boolean, canRight: boolean, box: { current: HTMLDivElement | null }) {
+  const [dx, setDx] = useState(0);
+  const [anim, setAnim] = useState(false);
+  const busy = useRef(false);
   const dragOn = useRef(false);
+  const timer = useRef(0);
+  const drag = useRef<{ id: number; x0: number; y0: number; t0: number; mode: "none" | "pending" | "drag" }>({ id: -1, x0: 0, y0: 0, t0: 0, mode: "none" });
+  const width = () => box.current?.clientWidth ?? 0;
+  const commit = useCallback((dir: -1 | 1) => {
+    if (busy.current) return;
+    const w = width();
+    if ((dir < 0 && !canLeft) || (dir > 0 && !canRight)) {
+      setAnim(true);
+      setDx(0);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setAnim(false), SLIDE_MS);
+      return;
+    }
+    if (!enabled || w <= 0) { go(dir); return; }
+    busy.current = true;
+    setAnim(true);
+    setDx(dir > 0 ? -w : w);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      go(dir);
+      setAnim(false);
+      setDx(0);
+      busy.current = false;
+    }, SLIDE_MS);
+  }, [enabled, go, canLeft, canRight]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const onPointerDown = (e: { pointerId: number; clientX: number; clientY: number; pointerType: string; button: number }) => {
-    if (!enabled || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (!enabled || busy.current || (e.pointerType === "mouse" && e.button !== 0)) return;
     drag.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: Date.now(), mode: "pending" };
   };
   const onPointerMove = (e: { pointerId: number; clientX: number; clientY: number; currentTarget: HTMLDivElement }) => {
     const s = drag.current;
-    if (!enabled || s.id !== e.pointerId || s.mode === "none") return;
+    if (!enabled || busy.current || s.id !== e.pointerId || s.mode === "none") return;
     const ddx = e.clientX - s.x0, ddy = e.clientY - s.y0;
     if (s.mode === "pending") {
       if (Math.abs(ddx) > 8 && Math.abs(ddx) > Math.abs(ddy)) {
@@ -363,7 +396,11 @@ function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boole
         dragOn.current = true;
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       } else if (Math.abs(ddy) > 8) s.mode = "none";
+      return;
     }
+    const edge = (ddx > 0 && !canLeft) || (ddx < 0 && !canRight);
+    setAnim(false);
+    setDx(edge ? ddx * 0.25 : ddx);
   };
   const onPointerUp = (e: { pointerId: number; clientX: number }) => {
     const s = drag.current;
@@ -371,13 +408,12 @@ function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boole
     const was = s.mode === "drag";
     drag.current = { ...s, id: -1, mode: "none" };
     dragOn.current = false;
-    if (!was) return;
+    if (!was || busy.current) return;
     const ddx = e.clientX - s.x0;
+    const w = width();
     const fast = Math.abs(ddx) / Math.max(1, Date.now() - s.t0) > 0.5 && Math.abs(ddx) > 30;
-    if (Math.abs(ddx) <= 48 && !fast) return;
-    const dir: -1 | 1 = ddx < 0 ? 1 : -1;
-    if ((dir < 0 && !canLeft) || (dir > 0 && !canRight)) return;
-    go(dir);
+    if (Math.abs(ddx) > w * 0.22 || fast) commit(ddx < 0 ? 1 : -1);
+    else { setAnim(true); setDx(0); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setAnim(false), SLIDE_MS); }
   };
   useEffect(() => {
     const el = box.current;
@@ -390,13 +426,52 @@ function useRangePan(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boole
       if (Math.abs(acc) < 50) return;
       const dir: -1 | 1 = acc > 0 ? 1 : -1;
       acc = 0;
-      if ((dir < 0 && !canLeft) || (dir > 0 && !canRight)) return;
-      go(dir);
+      commit(dir);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [enabled, go, canLeft, canRight, box]);
-  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, dragOn, style: enabled ? { touchAction: DESK ? "pan-x" as "pan-x" : "pan-y" as "pan-y", userSelect: "none" as "none", cursor: "grab" as const } : {} };
+  }, [enabled, commit, box]);
+  const ease = `transform ${SLIDE_MS}ms cubic-bezier(0.22, 0.8, 0.3, 1)`;
+  return {
+    commit,
+    dx,
+    dragOn,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel: onPointerUp,
+    boxStyle: enabled ? { overflow: "hidden" as const, touchAction: DESK ? "pan-x" as "pan-x" : "pan-y" as "pan-y", userSelect: "none" as "none", cursor: "grab" as const } : { overflow: "hidden" as const },
+    trackStyle: { display: "flex", height: "100%", width: "300%", transform: `translate3d(calc(-33.3333% + ${dx}px),0,0)`, transition: anim ? ease : "none", willChange: "transform" } as const,
+    paneStyle: { width: "33.3333%", height: "100%", flex: "none", minWidth: 0, minHeight: 0, position: "relative" as const, overflow: "hidden" as const },
+  };
+}
+function SlideTrack({ pageable, slide, older, current, newer, children }: {
+  pageable: boolean;
+  slide: ReturnType<typeof useChartSlide>;
+  older: [string, string] | null;
+  current: [string, string];
+  newer: [string, string] | null;
+  children: (from: string, to: string, live: boolean) => ReactNode;
+}) {
+  if (!pageable) return <>{children(current[0], current[1], true)}</>;
+  return (
+    <div style={slide.trackStyle}>
+      <div style={slide.paneStyle}>{older ? children(older[0], older[1], false) : null}</div>
+      <div style={slide.paneStyle}>{children(current[0], current[1], true)}</div>
+      <div style={slide.paneStyle}>{newer ? children(newer[0], newer[1], false) : null}</div>
+    </div>
+  );
+}
+function ShiftPills({ show, shift, cap, onShift, children }: { show: boolean; shift: number; cap: number; onShift: (dir: -1 | 1) => void; children: ReactNode }) {
+  const theme = useGrokTheme();
+  if (!show) return <>{children}</>;
+  const arrow = (dir: -1 | 1) => {
+    const dis = dir < 0 ? shift >= cap : shift <= 0;
+    return (
+      <button type="button" aria-label={dir < 0 ? "Older" : "Newer"} disabled={dis} onClick={() => onShift(dir)} style={{ width: 32, height: 32, flex: "none", borderRadius: 999, border: `1px solid ${theme.border.default}`, background: "transparent", color: theme.text.primary, opacity: dis ? 0.3 : 1, fontSize: 20, fontWeight: 700, lineHeight: "18px", cursor: dis ? "default" : "pointer", fontFamily: "inherit", padding: 0 }}>{dir < 0 ? "‹" : "›"}</button>
+    );
+  };
+  return <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>{arrow(-1)}{children}{arrow(1)}</div>;
 }
 function prevDates(r: Rng): [string, string] | null {
   if (r === "max") return null;
@@ -723,73 +798,165 @@ function Pills<T extends string>({ options, value, onChange, column = false }: {
 }
 
 
-function SohPanel() {
+function sohCap(view: "month" | "year" | "max"): number {
+  if (view === "max") return 0;
+  if (view === "month") {
+    const months = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+    return Math.max(0, months(TODAY) - months(DELIVERY));
+  }
+  return Math.max(0, Number(TODAY.slice(0, 4)) - Number(DELIVERY.slice(0, 4)));
+}
+function sohDates(view: "month" | "year" | "max", shift: number): [string, string] {
+  if (view === "max") return [DELIVERY, WARRANTY_END];
+  if (view === "month") return calMonth(TODAY, -shift);
+  return calYear(TODAY, -shift);
+}
+function SohPlot({ view, from, to, w, H, live }: { view: "month" | "year" | "max"; from: string; to: string; w: number; H: number; live: boolean }) {
   const theme = useGrokTheme();
   const dv = theme.dataviz;
   const hc = dv.categorical[0];
   const risk = "#E0453A";
-  // Last month / last 1 year (tight Y) / max = 10-year warranty window
-  const [view, setView] = useState<"month" | "year" | "max">("month");
   const [tip, setTip] = useState<number | null>(null);
   const full = view === "max";
-  const { ref, w, h } = useWidth();
   const narrow = w < 560;
-  const H = DESK ? Math.max(1, h) : narrow ? 280 : 330;
   const L = 48, R = DESK ? 14 : 18, T = DESK ? 6 : 22, B = DESK ? 32 : 38;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const t0 = utc(DELIVERY), t1 = utc(WARRANTY_END), t8 = utc(WARRANTY_Y8);
   const D = 86400000;
-  const spanDays = view === "month" ? 30 : view === "year" ? 365 : 0;
-  const xMin = full ? t0 : Math.max(t0, utc(TODAY) - (spanDays - 1) * D);
-  const xMax = full ? t1 : utc(TODAY) + 4 * D;
+  const xMin = utc(from), xMax = utc(to);
   const yMin = full ? 50 : 95, yMax = 108;
-  const x = (t: number) => L + ((t - xMin) / (xMax - xMin)) * pw;
+  const x = (t: number) => L + ((t - xMin) / Math.max(1, xMax - xMin)) * pw;
   const y = (v: number) => T + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
   const warr = (t: number) => (t <= t8 ? 100 - (30 * (t - t0)) / (t8 - t0) : 70 - (8 * (t - t8)) / (t1 - t8));
   const yTicks = (full ? [62, 70, 100, 50, 90, 80] : [100, 95, 105])
     .reduce<number[]>((a, v) => (a.every((u) => Math.abs(((u - v) / (yMax - yMin)) * ph) >= 16) ? [...a, v] : a), []);
   const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const monthTicks: { t: number; label: string }[] = [];
-  for (let d = new Date(xMin); d.getTime() <= xMax; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) {
-    const m0 = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-    if (m0 >= xMin + 5 * D) monthTicks.push({ t: m0, label: narrow || d.getUTCMonth() !== 0 ? MN[d.getUTCMonth()] ?? "" : `Jan ${d.getUTCFullYear()}` });
-  }
-  const dayTicks = (() => {
-    const out: { t: number; label: string }[] = [];
-    const step = (pw < 420 ? 10 : 5) * D;
-    for (let t = xMin; t <= xMax; t += step) {
-      const d = new Date(t);
-      out.push({ t, label: `${d.getUTCDate()} ${MN[d.getUTCMonth()] ?? ""}` });
-    }
-    return out;
-  })();
+  const vis = full ? SOH : SOH.filter((p) => p.date >= from && p.date <= to);
   const xTicksRaw = full
     ? (narrow ? [2026, 2031, 2036] : [2026, 2028, 2030, 2032, 2034, 2036]).map((yr) => ({ t: utc(`${yr}-11-10`), label: narrow ? `${yr}` : `Nov ${yr}` }))
-    : view === "year" && xMax - xMin >= 90 * D
-    ? monthTicks
-    : dayTicks;
+    : view === "year"
+    ? MN.map((label, m) => ({ t: Date.UTC(Number(from.slice(0, 4)), m, 1), label }))
+    : eachDate(from, to).map((d, i) => ({ t: utc(d), label: i === 0 || Number(d.slice(8, 10)) === 1 ? `${Number(d.slice(8, 10))} ${MN[Number(d.slice(5, 7)) - 1] ?? ""}` : `${Number(d.slice(8, 10))}` }));
   const xTicks = xTicksRaw.reduce<{ t: number; label: string }[]>((a, k) => {
     const prev = a[a.length - 1];
     return !prev || Math.abs(x(k.t) - x(prev.t)) >= 52 ? [...a, k] : a;
   }, []);
+  const lastTick = xTicksRaw[xTicksRaw.length - 1];
+  if (lastTick && xTicks[xTicks.length - 1]?.t !== lastTick.t) {
+    while (xTicks.length > 1 && Math.abs(x(lastTick.t) - x(xTicks[xTicks.length - 1]!.t)) < 40) xTicks.pop();
+    xTicks.push(lastTick);
+  }
   const wa = Math.max(xMin, t0);
-  const pts = SOH.map((p) => ({ x: x(utc(p.date)), y: y(p.rel), hi: y(p.hi), lo: y(p.lo) }));
-  // ±1.5 pt uncertainty band (displayed SOC is whole %)
-  const band = pts.length > 1 ? `M${SOH.map((p) => `${x(utc(p.date))},${y(p.rel + 1.5)}`).join(" L")} L${[...SOH].reverse().map((p) => `${x(utc(p.date))},${y(p.rel - 1.5)}`).join(" L")} Z` : "";
-  const wkIdx: number | undefined = undefined;
-  const li = SOH.length - 1;
+  const pts = vis.map((p) => ({ x: x(utc(p.date)), y: y(p.rel) }));
+  const band = pts.length > 1 ? `M${vis.map((p) => `${x(utc(p.date))},${y(p.rel + 1.5)}`).join(" L")} L${[...vis].reverse().map((p) => `${x(utc(p.date))},${y(p.rel - 1.5)}`).join(" L")} Z` : "";
+  const li = vis.length - 1;
   const l = pts[li];
-  const last = SOH[li];
+  const last = vis[li];
   const pill = last ? `${last.rel}%` : "";
   const pillW = pill.length * 8.4 + 18;
   const sub = last && !narrow ? `${last.pctNew}% of new` : "";
   const subW = sub ? sub.length * 7.2 : 0;
-  const wx0 = x(wa), wx1 = x(xMax), wy0 = y(warr(wa)), wy1 = y(warr(xMax));
+  const wx0 = x(wa), wx1 = x(Math.min(xMax, Math.max(xMin, t1))), wy0 = y(warr(wa)), wy1 = y(warr(Math.min(xMax, Math.max(xMin, t1))));
   const w8 = full ? { x: x(t8), y: y(70) } : null;
   const wd = w8 ? `M${wx0},${wy0} L${w8.x},${w8.y} L${wx1},${wy1}` : `M${wx0},${wy0} L${wx1},${wy1}`;
-  const sohPills = (
-    <Pills<"month" | "year" | "max"> options={[{ value: "month", label: "Month" }, { value: "year", label: "Last 1 year" }, { value: "max", label: "Max" }]} value={view} onChange={(v: "month" | "year" | "max") => setView(v)} />
+  const gid = `${view}-${from}`;
+  return (
+    <>
+      <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery health against the warranty line">
+        <defs>
+          <linearGradient id={`sohRisk-${gid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={risk} stopOpacity={0.16} />
+            <stop offset="100%" stopColor={risk} stopOpacity={0.02} />
+          </linearGradient>
+          <linearGradient id={`sohWarr-${gid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={dv.other} stopOpacity={0.14} />
+            <stop offset="100%" stopColor={dv.other} stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        {full && <rect x={L} y={y(62)} width={w - R - L} height={y(yMin) - y(62)} fill={`url(#sohRisk-${gid})`} />}
+        {full && <path d={`${wd} L${wx1},${y(62)} L${wx0},${y(62)} Z`} fill={`url(#sohWarr-${gid})`} />}
+        {yTicks.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke={v === 62 ? risk : theme.border.subtle} strokeOpacity={v === 62 ? 0.5 : 1} strokeDasharray={v === 62 ? "2 4" : undefined} />
+            <text x={L - 10} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={v === 62 ? risk : theme.text.tertiary} fontWeight={v === 62 ? 700 : 400}>{`${v}%`}</text>
+          </g>
+        ))}
+        {xTicks.map((k, i) => (
+          <text key={k.t} x={x(k.t)} y={H - B + 26} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 && full ? "end" : "middle"} fontSize={FS} fill={theme.text.tertiary}>{k.label}</text>
+        ))}
+        {!full && t0 > xMin + D && t0 <= xMax && <line x1={x(t0)} x2={x(t0)} y1={T} y2={T + ph} stroke={theme.border.default} strokeDasharray="2 4" />}
+        <path d={wd} fill="none" stroke={dv.other} strokeWidth={2} strokeDasharray="7 6" strokeLinecap="round" />
+        {w8 && <circle cx={w8.x} cy={w8.y} r={4} fill={dv.other} />}
+        {w8 && <circle cx={wx1} cy={wy1} r={4} fill={dv.other} />}
+        {w8 && <text x={w8.x - 10} y={w8.y + 16} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "70% by 2034" : "70% by Nov 2034"}</text>}
+        {full && <text x={w - R} y={y(62) + 22} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "62% by 2036" : "62% by Nov 2036"}</text>}
+        {band && <path d={band} fill={hc} fillOpacity={0.16} stroke="none" />}
+        {pts.length > 1 && <path d={smoothPath(pts)} fill="none" stroke={hc} strokeWidth={2.5} strokeLinecap="round" />}
+        {pts.map((p, i) => (
+          <g key={i} onPointerEnter={() => { if (DESK && live) setTip(i); }} onPointerLeave={() => { if (DESK) setTip(null); }} style={{ cursor: DESK && live ? "pointer" : undefined }}>
+            <circle cx={p.x} cy={p.y} r={12} fill={hc} fillOpacity={0} />
+            <circle cx={p.x} cy={p.y} r={tip === i ? 6 : 4.5} fill={hc} fillOpacity={1} />
+          </g>
+        ))}
+        {l && last && (() => {
+          const chipH = 24, gap = 10;
+          const fits = (x: number, y: number) => x >= L && x + pillW <= w - R && y >= T && y + chipH <= T + ph;
+          const spots = [
+            { x: l.x + 14, y: l.y - chipH - gap },
+            { x: l.x + 14, y: l.y + gap },
+            { x: l.x - 14 - pillW, y: l.y - chipH - gap },
+            { x: l.x - 14 - pillW, y: l.y + gap },
+            { x: Math.max(L, Math.min(l.x - pillW / 2, w - R - pillW)), y: T + 4 },
+            { x: Math.max(L, Math.min(l.x - pillW / 2, w - R - pillW)), y: T + ph - chipH - 4 },
+          ];
+          const pos = spots.find((s) => fits(s.x, s.y)) ?? { x: Math.max(L, w - R - pillW), y: T + 4 };
+          const chipX = pos.x, chipY = pos.y;
+          const tx = chipX + pillW / 2;
+          const ty = chipY + 17;
+          const subRight = chipX + pillW + 8 + subW <= w - R;
+          const subBelow = chipY + chipH + 16 <= T + ph;
+          const showSub = !!sub && (subRight || subBelow);
+          const subX = subRight ? chipX + pillW + 8 : tx;
+          const subY = subRight ? ty : chipY + chipH + 14;
+          return (
+          <g>
+            <rect x={chipX} y={chipY} width={pillW} height={chipH} rx={12} fill={hc} />
+            <text x={tx} y={ty} textAnchor="middle" fontSize={14} fontWeight={700} fill="#FFFFFF">{pill}</text>
+            {showSub && <text x={subX} y={subY} textAnchor={subRight ? "start" : "middle"} fontSize={13} fill={theme.text.secondary}>{sub}</text>}
+          </g>
+          );
+        })()}
+      </svg>
+      {DESK && live && tip !== null && (() => {
+        const p = vis[tip];
+        const pt = pts[tip];
+        if (!p || !pt) return null;
+        const mon = MN[Number(p.date.slice(5, 7)) - 1] ?? "";
+        return <HoverTip x={pt.x} y={pt.y} boxW={w} boxH={H} lines={[Number(p.date.slice(8, 10)) + " " + mon, p.rel + "% · " + p.kwh + " kWh", p.pctNew + "% of new · " + p.lo + "–" + p.hi + "%"]} />;
+      })()}
+    </>
   );
+}
+function SohPanel() {
+  const [view, setView] = useState<"month" | "year" | "max">("month");
+  const [shift, setShift] = useState(0);
+  const cap = sohCap(view);
+  useEffect(() => { setShift(0); }, [view]);
+  const s = Math.min(Math.max(0, shift), cap);
+  const go = useCallback((dir: -1 | 1) => setShift((x) => Math.min(sohCap(view), Math.max(0, x - dir))), [view]);
+  const pageable = view !== "max";
+  const [from, to] = sohDates(view, s);
+  const { ref, w, h } = useWidth();
+  const slide = useChartSlide(pageable, go, s < cap, s > 0, ref);
+  const narrow = w < 560;
+  const H = DESK ? Math.max(1, h) : narrow ? 280 : 330;
+  const sohPills = (
+    <ShiftPills show={pageable} shift={s} cap={cap} onShift={slide.commit}>
+      <Pills<"month" | "year" | "max"> options={[{ value: "month", label: "Month" }, { value: "year", label: "Year" }, { value: "max", label: "Max" }]} value={view} onChange={(v: "month" | "year" | "max") => setView(v)} />
+    </ShiftPills>
+  );
+  const older = pageable && s < cap ? sohDates(view, s + 1) : null;
+  const newer = pageable && s > 0 ? sohDates(view, s - 1) : null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
@@ -799,83 +966,11 @@ function SohPanel() {
         {sohPills}
       </div>
       )}
-      <div ref={ref} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }) }}>
+      <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { height: H, minHeight: H }), ...slide.boxStyle }}>
         {w > 0 && (!DESK || h > 0) && (
-          <>
-          <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery health against the warranty line">
-            <defs>
-              <linearGradient id="sohRisk" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={risk} stopOpacity={0.16} />
-                <stop offset="100%" stopColor={risk} stopOpacity={0.02} />
-              </linearGradient>
-              <linearGradient id="sohWarr" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={dv.other} stopOpacity={0.14} />
-                <stop offset="100%" stopColor={dv.other} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            {full && <rect x={L} y={y(62)} width={w - R - L} height={y(yMin) - y(62)} fill="url(#sohRisk)" />}
-            {full && <path d={`${wd} L${wx1},${y(62)} L${wx0},${y(62)} Z`} fill="url(#sohWarr)" />}
-            {yTicks.map((v) => (
-              <g key={v}>
-                <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke={v === 62 ? risk : theme.border.subtle} strokeOpacity={v === 62 ? 0.5 : 1} strokeDasharray={v === 62 ? "2 4" : undefined} />
-                <text x={L - 10} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={v === 62 ? risk : theme.text.tertiary} fontWeight={v === 62 ? 700 : 400}>{`${v}%`}</text>
-              </g>
-            ))}
-            {xTicks.map((k, i) => (
-              <text key={k.t} x={x(k.t)} y={H - B + 26} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 && full ? "end" : "middle"} fontSize={FS} fill={theme.text.tertiary}>{k.label}</text>
-            ))}
-            {!full && t0 > xMin + D && t0 <= xMax && <line x1={x(t0)} x2={x(t0)} y1={T} y2={T + ph} stroke={theme.border.default} strokeDasharray="2 4" />}
-            <path d={wd} fill="none" stroke={dv.other} strokeWidth={2} strokeDasharray="7 6" strokeLinecap="round" />
-            {w8 && <circle cx={w8.x} cy={w8.y} r={4} fill={dv.other} />}
-            {w8 && <circle cx={wx1} cy={wy1} r={4} fill={dv.other} />}
-            {w8 && <text x={w8.x - 10} y={w8.y + 16} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "70% by 2034" : "70% by Nov 2034"}</text>}
-            {full && <text x={w - R} y={y(62) + 22} textAnchor="end" fontSize={FS} fontWeight={600} fill={theme.text.secondary}>{narrow ? "62% by 2036" : "62% by Nov 2036"}</text>}
-            {band && <path d={band} fill={hc} fillOpacity={0.16} stroke="none" />}
-            {pts.length > 1 && <path d={smoothPath(pts)} fill="none" stroke={hc} strokeWidth={2.5} strokeLinecap="round" />}
-            {pts.map((p, i) => (
-              <g key={i} onPointerEnter={() => { if (DESK) setTip(i); }} onPointerLeave={() => { if (DESK) setTip(null); }} style={{ cursor: DESK ? "pointer" : undefined }}>
-                <circle cx={p.x} cy={p.y} r={12} fill={hc} fillOpacity={0} />
-                <circle cx={p.x} cy={p.y} r={tip === i || i === wkIdx ? 6 : 4.5} fill={hc} fillOpacity={1} />
-              </g>
-            ))}
-            {l && last && (() => {
-              const chipH = 24, gap = 10;
-              const fits = (x: number, y: number) => x >= L && x + pillW <= w - R && y >= T && y + chipH <= T + ph;
-              const spots = [
-                { x: l.x + 14, y: l.y - chipH - gap },
-                { x: l.x + 14, y: l.y + gap },
-                { x: l.x - 14 - pillW, y: l.y - chipH - gap },
-                { x: l.x - 14 - pillW, y: l.y + gap },
-                { x: Math.max(L, Math.min(l.x - pillW / 2, w - R - pillW)), y: T + 4 },
-                { x: Math.max(L, Math.min(l.x - pillW / 2, w - R - pillW)), y: T + ph - chipH - 4 },
-              ];
-              const pos = spots.find((s) => fits(s.x, s.y)) ?? { x: Math.max(L, w - R - pillW), y: T + 4 };
-              const chipX = pos.x, chipY = pos.y;
-              const tx = chipX + pillW / 2;
-              const ty = chipY + 17;
-              const subRight = chipX + pillW + 8 + subW <= w - R;
-              const subBelow = chipY + chipH + 16 <= T + ph;
-              const showSub = !!sub && (subRight || subBelow);
-              const subX = subRight ? chipX + pillW + 8 : tx;
-              const subY = subRight ? ty : chipY + chipH + 14;
-              return (
-              <g>
-                <rect x={chipX} y={chipY} width={pillW} height={chipH} rx={12} fill={hc} />
-                <text x={tx} y={ty} textAnchor="middle" fontSize={14} fontWeight={700} fill="#FFFFFF">{pill}</text>
-                {showSub && <text x={subX} y={subY} textAnchor={subRight ? "start" : "middle"} fontSize={13} fill={theme.text.secondary}>{sub}</text>}
-              </g>
-              );
-            })()}
-          </svg>
-          {DESK && tip !== null && (() => {
-            const p = SOH[tip];
-            const pt = pts[tip];
-            if (!p || !pt) return null;
-            const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(p.date.slice(5, 7)) - 1] ?? "";
-            const lines = [Number(p.date.slice(8, 10)) + " " + mon, p.rel + "% · " + p.kwh + " kWh", p.pctNew + "% of new · " + p.lo + "–" + p.hi + "%"];
-            return <HoverTip x={pt.x} y={pt.y} boxW={w} boxH={H} lines={lines} />;
-          })()}
-          </>
+          <SlideTrack pageable={pageable} slide={slide} older={older} current={[from, to]} newer={newer}>
+            {(f, t, live) => <SohPlot view={view} from={f} to={t} w={w} H={H} live={live} />}
+          </SlideTrack>
         )}
       </div>
     </div>
@@ -986,16 +1081,10 @@ function socSlice(from: string, to: string) {
   const i0 = Math.max(0, SOC_ALL.findIndex((p) => p.m >= off) - 1);
   return { days, pts: SOC_ALL.slice(i0).filter((p) => p.m <= end).map((p) => ({ ...p, m: Math.max(0, p.m - off) })) };
 }
-function SocChart() {
+function SocPlot({ from, to, w, H }: { from: string; to: string; w: number; H: number }) {
   const theme = useGrokTheme();
-  const { rng, setRng, shift, cap, from: sFrom, to: sTo, go, pan } = useChartRange();
-  const { days: sDays, pts: sPts } = socSlice(sFrom, sTo);
-  const sT0 = sFrom;
-  const rngPills = <RangePills v={rng} set={setRng} />;
-  const { ref, w, h } = useWidth();
-  const panH = useRangePan(pan, go, shift < cap, shift > 0, ref);
-  const narrow = w < 560;
-  const H = DESK ? Math.max(1, h) : narrow ? 262 : 312;
+  const { days: sDays, pts: sPts } = socSlice(from, to);
+  const sT0 = from;
   const L = 46, R = 10, T = DESK ? 8 : 12, B = 46;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const span = sDays * 1440;
@@ -1007,12 +1096,59 @@ function SocChart() {
   const every = dayW < 18 ? Math.ceil(18 / dayW) : 1;
   const MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const monthLabel = MONS[Number(sT0.slice(5, 7)) - 1] ?? "";
+  return (
+    <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery charge over time">
+      {(DESK ? [0, 50, 100] : [0, 25, 50, 75, 100]).map((v) => (
+        <g key={v}>
+          <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke={theme.border.subtle} />
+          <text x={L - 8} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`${v}%`}</text>
+        </g>
+      ))}
+      {Array.from({ length: sDays }, (_, d) => {
+        const dt = new Date(utc(sT0) + d * 86400000);
+        const wd = dt.getUTCDay();
+        const we = wd === 0 || wd === 6;
+        const cxm = x(d * 1440 + 720);
+        const dow = DOW3[wd] ?? "";
+        const showLab = d % every === 0;
+        return (
+          <g key={`d${d}`}>
+            {we && <rect x={x(d * 1440)} y={T} width={x(1440) - x(0)} height={ph} fill="#9B51E0" fillOpacity={0.08} />}
+            <line x1={x(d * 1440)} x2={x(d * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
+            {showLab && <text x={cxm} y={T + ph + 20} textAnchor="middle" fontSize={13} fill={we ? weInk : theme.text.tertiary}>{dayW >= 30 ? dow : dow.slice(0, 1)}</text>}
+            {showLab && <text x={cxm} y={T + ph + 38} textAnchor="middle" fontSize={FS} fontWeight={700} fill={we ? weInk : theme.text.secondary}>{dt.getUTCDate()}</text>}
+          </g>
+        );
+      })}
+      <line x1={x(sDays * 1440)} x2={x(sDays * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
+      <text x={L - 8} y={T + ph + 38} textAnchor="end" fontSize={13} fill={theme.text.tertiary}>{monthLabel}</text>
+      {sPts.map((b, i) => {
+        if (i === 0) return null;
+        const a = sPts[i - 1];
+        if (!a) return null;
+        const asleep = b.m - a.m > 30;
+        return (
+          <line key={`s${i}`} x1={x(a.m)} y1={y(a.v)} x2={x(b.m)} y2={y(b.v)} stroke={STATE_COLORS[asleep ? "p" : b.st] ?? "#9AA3AD"} strokeOpacity={asleep ? 0.45 : 1} strokeWidth={asleep ? 1.5 : 3} strokeDasharray={asleep ? "2 5" : undefined} strokeLinecap={asleep ? "butt" : "round"} />
+        );
+      })}
+    </svg>
+  );
+}
+function SocChart() {
+  const { rng, setRng, shift, cap, from: sFrom, to: sTo, go, pageable } = useChartRange();
+  const { ref, w, h } = useWidth();
+  const slide = useChartSlide(pageable, go, shift < cap, shift > 0, ref);
+  const rngPills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={slide.commit} />;
+  const narrow = w < 560;
+  const H = DESK ? Math.max(1, h) : narrow ? 262 : 312;
   const socLegend = [
     { kind: "line" as const, color: STATE_COLORS.c, label: "Charging" },
     { kind: "line" as const, color: STATE_COLORS.d, label: "Driving" },
     { kind: "line" as const, color: STATE_COLORS.p, label: "Parked (awake)" },
     { kind: "dash" as const, color: STATE_COLORS.p + "80", label: "Asleep (no data)" },
   ];
+  const older = shift < cap ? shiftDates(rng, shift + 1) : null;
+  const newer = shift > 0 ? shiftDates(rng, shift - 1) : null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
@@ -1028,43 +1164,11 @@ function SocChart() {
       <ChartLegend items={socLegend} />
       </div>
       )}
-      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
+      <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { height: H, minHeight: H }), ...slide.boxStyle }}>
         {w > 0 && (!DESK || h > 0) && (
-          <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery charge over time">
-            {(DESK ? [0, 50, 100] : [0, 25, 50, 75, 100]).map((v) => (
-              <g key={v}>
-                <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke={theme.border.subtle} />
-                <text x={L - 8} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`${v}%`}</text>
-              </g>
-            ))}
-            {Array.from({ length: sDays }, (_, d) => {
-              const dt = new Date(utc(sT0) + d * 86400000);
-              const wd = dt.getUTCDay();
-              const we = wd === 0 || wd === 6;
-              const cxm = x(d * 1440 + 720);
-              const dow = DOW3[wd] ?? "";
-              const showLab = d % every === 0;
-              return (
-                <g key={`d${d}`}>
-                  {we && <rect x={x(d * 1440)} y={T} width={x(1440) - x(0)} height={ph} fill="#9B51E0" fillOpacity={0.08} />}
-                  <line x1={x(d * 1440)} x2={x(d * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
-                  {showLab && <text x={cxm} y={T + ph + 20} textAnchor="middle" fontSize={13} fill={we ? weInk : theme.text.tertiary}>{dayW >= 30 ? dow : dow.slice(0, 1)}</text>}
-                  {showLab && <text x={cxm} y={T + ph + 38} textAnchor="middle" fontSize={FS} fontWeight={700} fill={we ? weInk : theme.text.secondary}>{dt.getUTCDate()}</text>}
-                </g>
-              );
-            })}
-            <line x1={x(sDays * 1440)} x2={x(sDays * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
-            <text x={L - 8} y={T + ph + 38} textAnchor="end" fontSize={13} fill={theme.text.tertiary}>{monthLabel}</text>
-            {sPts.map((b, i) => {
-              if (i === 0) return null;
-              const a = sPts[i - 1];
-              if (!a) return null;
-              const asleep = b.m - a.m > 30;
-              return (
-                <line key={`s${i}`} x1={x(a.m)} y1={y(a.v)} x2={x(b.m)} y2={y(b.v)} stroke={STATE_COLORS[asleep ? "p" : b.st] ?? "#9AA3AD"} strokeOpacity={asleep ? 0.45 : 1} strokeWidth={asleep ? 1.5 : 3} strokeDasharray={asleep ? "2 5" : undefined} strokeLinecap={asleep ? "butt" : "round"} />
-              );
-            })}
-          </svg>
+          <SlideTrack pageable={pageable} slide={slide} older={older} current={[sFrom, sTo]} newer={newer}>
+            {(f, t) => <SocPlot from={f} to={t} w={w} H={H} />}
+          </SlideTrack>
         )}
       </div>
     </div>
@@ -2128,36 +2232,39 @@ function tightAxis(vals: number[]): [number, number] {
   return [Math.floor((lo0 - pad) / st) * st, Math.ceil((hi0 + pad) / st) * st];
 }
 const fmt1 = (v: number) => (Math.round(v * 10) / 10).toString();
-function RangePills({ v, set }: { v: Rng; set: (r: Rng) => void }) {
-  return <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} />;
+function RangePills({ v, set, shift = 0, cap = 0, onShift }: { v: Rng; set: (r: Rng) => void; shift?: number; cap?: number; onShift?: (dir: -1 | 1) => void }) {
+  const pills = <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} />;
+  if (!onShift || v === "max") return pills;
+  return <ShiftPills show shift={shift} cap={cap} onShift={onShift}>{pills}</ShiftPills>;
 }
-function ComboPanel() {
+function comboRows(from: string, to: string, rng: Rng, pw: number, narrow: boolean): DRow[] {
+  const slots = eachDate(from, to);
+  const weekly = rng === "max" && slots.length > 0 && pw / slots.length < 16;
+  if (weekly) {
+    return WEEKS.filter((wk) => wk.to >= from && wk.from <= to).map((wk) => {
+      const ds = DATA.DAILY.filter((d) => d.date >= wk.start && d.date <= wk.end && d.date >= from && d.date <= to);
+      const km = ds.reduce((a, d) => a + (d.km ?? 0), 0), used = ds.reduce((a, d) => a + (d.kwhUsed ?? 0), 0);
+      return { date: wk.from, label: wk.label.replace(/ [A-Z][a-z]{2}$/, ""), km, used: Math.round(used * 10) / 10, eff: km >= 1 ? Math.round((used / km) * 1000) / 10 : null, partial: wk.partial };
+    });
+  }
+  return slots.map((date, i) => {
+    const d = DAY_MAP.get(date);
+    const used = d?.kwhUsed ?? null;
+    const km = d?.km ?? null;
+    return { date, label: axisLabel(date, i, rng, narrow), km, used, eff: used != null && (km ?? 0) >= 1 ? Math.round((used / (km as number)) * 1000) / 10 : null };
+  });
+}
+function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: string; rng: Rng; w: number; H: number; live: boolean; dragOn: { current: boolean } }) {
   const theme = useGrokTheme();
   const c = theme.dataviz.categorical;
   const dark = isDarkTheme(theme);
   const effC = dark ? "#4FD1DC" : "#007C89";
-  const { rng, setRng, shift, cap, from, to, go, pan } = useChartRange();
-  const { ref, w, h } = useWidth();
-  const panH = useRangePan(pan, go, shift < cap, shift > 0, ref);
   const [tip, setTip] = useState<{ x: number; y: number; lines: string[] } | null>(null);
   const narrow = w < 560;
   const L = 44, R = 46, T = DESK ? 10 : 16, B = 30;
   const pw = Math.max(10, w - L - R);
-  const slots = eachDate(from, to);
-  const weekly = rng === "max" && slots.length > 0 && pw / slots.length < 16;
-  const rows: DRow[] = weekly
-    ? WEEKS.filter((wk) => wk.to >= from && wk.from <= to).map((wk) => {
-        const ds = DATA.DAILY.filter((d) => d.date >= wk.start && d.date <= wk.end && d.date >= from && d.date <= to);
-        const km = ds.reduce((a, d) => a + (d.km ?? 0), 0), used = ds.reduce((a, d) => a + (d.kwhUsed ?? 0), 0);
-        return { date: wk.from, label: wk.label.replace(/ [A-Z][a-z]{2}$/, ""), km, used: Math.round(used * 10) / 10, eff: km >= 1 ? Math.round((used / km) * 1000) / 10 : null, partial: wk.partial };
-      })
-    : slots.map((date, i) => {
-        const d = DAY_MAP.get(date);
-        const used = d?.kwhUsed ?? null;
-        const km = d?.km ?? null;
-        return { date, label: axisLabel(date, i, rng, narrow), km, used, eff: used != null && (km ?? 0) >= 1 ? Math.round((used / (km as number)) * 1000) / 10 : null };
-      });
-  const H = DESK ? Math.max(1, h) : narrow ? 300 : 340;
+  const rows = comboRows(from, to, rng, pw, narrow);
+  const weekly = rng === "max" && rows.some((r) => r.partial) && eachDate(from, to).length > 0 && pw / Math.max(1, eachDate(from, to).length) < 16;
   const ph = H - T - B, base = T + ph;
   const [eMin, eMax] = tightAxis(rows.map((r) => r.eff).filter((v): v is number => v != null));
   const kmMax = niceCeil(Math.max(1, ...rows.map((r) => r.km ?? 0)) * 1.08);
@@ -2169,17 +2276,8 @@ function ComboPanel() {
   const ye = (v: number) => base - ((v - eMin) / Math.max(0.1, eMax - eMin)) * ph;
   const pts = rows.map((r, i) => (r.eff == null ? null : { x: cx(i), y: ye(r.eff), v: r.eff, partial: !!r.partial })).filter((q): q is { x: number; y: number; v: number; partial: boolean } => q !== null);
   const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
-  const legend = [
-    { kind: "bar" as const, color: c[0], label: "km" },
-    { kind: "bar" as const, color: c[1], label: "kWh used" },
-    { kind: "line" as const, color: effC, label: "kWh/100 km" },
-    ...(rows.some((r) => r.partial) ? [{ kind: "bar" as const, color: c[0] + "59", label: "partial week" }] : []),
-  ];
-  const pills = <RangePills v={rng} set={setRng} />;
-  const onMove = (e: { pointerId: number; clientX: number; clientY: number; currentTarget: HTMLDivElement; pointerType: string }) => {
-    panH.onPointerMove(e);
-    if (!DESK || e.pointerType !== "mouse") return;
-    if (panH.dragOn.current) { setTip(null); return; }
+  const onMove = (e: { clientX: number; currentTarget: SVGSVGElement; pointerType: string }) => {
+    if (!live || !DESK || e.pointerType !== "mouse" || dragOn.current) { setTip(null); return; }
     const mx = e.clientX - e.currentTarget.getBoundingClientRect().left;
     if (mx < L || mx > w - R || !rows.length) { setTip(null); return; }
     const i = Math.max(0, Math.min(rows.length - 1, Math.floor((mx - L) / bw)));
@@ -2197,6 +2295,66 @@ function ComboPanel() {
     });
   };
   return (
+    <>
+      <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Distance, energy used and efficiency per day" onPointerMove={onMove} onPointerLeave={() => setTip(null)}>
+        {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
+          <g key={`k${f}`}>
+            <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
+            <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
+          </g>
+        ))}
+        {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => {
+          const v = eMin + (eMax - eMin) * f;
+          return (
+            <g key={`e${f}`}>
+              <text x={w - R + 8} y={ye(v) + 5} textAnchor="start" fontSize={FS} fill={effC}>{fmt1(v)}</text>
+            </g>
+          );
+        })}
+        {rows.map((r, i) => {
+          const kx = cx(i) - barW - 1, ux = cx(i) + 1;
+          return (
+            <g key={`${r.date}-${i}`} opacity={r.partial ? 0.35 : 1}>
+              {r.km != null && r.km > 0 && <rect x={kx} y={yk(r.km)} width={barW} height={base - yk(r.km)} rx={3} fill={c[0]} />}
+              {r.used != null && r.used > 0 && <rect x={ux} y={yu(r.used)} width={barW} height={base - yu(r.used)} rx={3} fill={c[1]} />}
+              {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+            </g>
+          );
+        })}
+        {pts.length > 1 && <polyline points={pts.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" stroke={effC} strokeWidth={2.5} strokeLinejoin="round" />}
+        {pts.map((q, i) => (
+          <g key={`p${i}`}>
+            <circle cx={q.x} cy={q.y} r={4.5} fill={q.partial ? theme.bg.base : effC} stroke={q.partial ? effC : theme.bg.base} strokeWidth={2} />
+          </g>
+        ))}
+      </svg>
+      {DESK && live && tip && <HoverTip x={tip.x} y={tip.y} boxW={w} boxH={H} lines={tip.lines} />}
+    </>
+  );
+}
+function ComboPanel() {
+  const theme = useGrokTheme();
+  const c = theme.dataviz.categorical;
+  const dark = isDarkTheme(theme);
+  const effC = dark ? "#4FD1DC" : "#007C89";
+  const { rng, setRng, shift, cap, from, to, go, pageable } = useChartRange();
+  const { ref, w, h } = useWidth();
+  const slide = useChartSlide(pageable, go, shift < cap, shift > 0, ref);
+  const narrow = w < 560;
+  const L = 44, R = 46;
+  const pw = Math.max(10, w - L - R);
+  const rows = comboRows(from, to, rng, pw, narrow);
+  const H = DESK ? Math.max(1, h) : narrow ? 300 : 340;
+  const legend = [
+    { kind: "bar" as const, color: c[0], label: "km" },
+    { kind: "bar" as const, color: c[1], label: "kWh used" },
+    { kind: "line" as const, color: effC, label: "kWh/100 km" },
+    ...(rows.some((r) => r.partial) ? [{ kind: "bar" as const, color: c[0] + "59", label: "partial week" }] : []),
+  ];
+  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={slide.commit} />;
+  const older = shift < cap ? shiftDates(rng, shift + 1) : null;
+  const newer = shift > 0 ? shiftDates(rng, shift - 1) : null;
+  return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
         <HeadRow title="Distance & Energy">
@@ -2205,62 +2363,28 @@ function ComboPanel() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}<ChartLegend items={legend} /></div>
       )}
-      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={onMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} onPointerLeave={() => setTip(null)} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
+      <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { height: H, minHeight: H }), ...slide.boxStyle }}>
         {w > 0 && (!DESK || h > 0) && (
-          <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Distance, energy used and efficiency per day">
-            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
-              <g key={`k${f}`}>
-                <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
-                <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
-              </g>
-            ))}
-            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => {
-              const v = eMin + (eMax - eMin) * f;
-              return (
-                <g key={`e${f}`}>
-                  <text x={w - R + 8} y={ye(v) + 5} textAnchor="start" fontSize={FS} fill={effC}>{fmt1(v)}</text>
-                </g>
-              );
-            })}
-            {rows.map((r, i) => {
-              const kx = cx(i) - barW - 1, ux = cx(i) + 1;
-              return (
-                <g key={`${r.date}-${i}`} opacity={r.partial ? 0.35 : 1}>
-                  {r.km != null && r.km > 0 && <rect x={kx} y={yk(r.km)} width={barW} height={base - yk(r.km)} rx={3} fill={c[0]} />}
-                  {r.used != null && r.used > 0 && <rect x={ux} y={yu(r.used)} width={barW} height={base - yu(r.used)} rx={3} fill={c[1]} />}
-                  {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
-                </g>
-              );
-            })}
-            {pts.length > 1 && <polyline points={pts.map((q) => `${q.x},${q.y}`).join(" ")} fill="none" stroke={effC} strokeWidth={2.5} strokeLinejoin="round" />}
-            {pts.map((q, i) => (
-              <g key={`p${i}`}>
-                <circle cx={q.x} cy={q.y} r={4.5} fill={q.partial ? theme.bg.base : effC} stroke={q.partial ? effC : theme.bg.base} strokeWidth={2} />
-              </g>
-            ))}
-          </svg>
+          <SlideTrack pageable={pageable} slide={slide} older={older} current={[from, to]} newer={newer}>
+            {(f, t, live) => <ComboPlot from={f} to={t} rng={rng} w={w} H={H} live={live} dragOn={slide.dragOn} />}
+          </SlideTrack>
         )}
-        {DESK && tip && <HoverTip x={tip.x} y={tip.y} boxW={w} boxH={H} lines={tip.lines} />}
       </div>
     </div>
   );
 }
 
 // Charging spend: actual S$ charged (receipt amounts) on the day the charge started; days without a charge stay on the axis at zero
-function SpendChart() {
+function SpendPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng; w: number; H: number }) {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
   const costC = dark ? "#FFB066" : "#C25E00";
-  const { rng, setRng, shift, cap, from, to, go, pan } = useChartRange();
-  const { ref, w, h } = useWidth();
-  const panH = useRangePan(pan, go, shift < cap, shift > 0, ref);
   const narrow = w < 560;
   const slots = eachDate(from, to);
   const rows = slots.map((date, i) => {
     const d = DAY_MAP.get(date);
     return { date, label: axisLabel(date, i, rng, narrow), v: d ? d.cost + d.costEst : 0, est: (d?.costEst ?? 0) > 0 };
   });
-  const H = DESK ? Math.max(1, h) : narrow ? 240 : 280;
   const L = 52, R = 12, T = 24, B = 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B, base = T + ph;
   const yMax = niceCeil(Math.max(10, ...rows.map((r) => r.v)) * 1.15);
@@ -2269,8 +2393,40 @@ function SpendChart() {
   const cx = (i: number) => L + (i + 0.5) * bw;
   const y = (v: number) => base - (v / yMax) * ph;
   const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
-  const pending = rows.some((r) => r.est);
-  const pills = <RangePills v={rng} set={setRng} />;
+  return (
+    <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Charging spend per day">
+      {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
+        <g key={f}>
+          <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
+          <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(yMax * f)}`}</text>
+        </g>
+      ))}
+      {rows.map((r, i) => (
+        <g key={`${r.date}-${i}`}>
+          {r.v > 0 && (r.est
+            ? <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC + "33"} stroke={costC} strokeWidth={1.5} strokeDasharray="4 3" />
+            : <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC} />)}
+          {r.v > 0 && <text x={cx(i)} y={y(r.v) - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={costC}>{`${r.est ? "≈" : ""}S$${r.v.toFixed(2)}`}</text>}
+          {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+        </g>
+      ))}
+    </svg>
+  );
+}
+function SpendChart() {
+  const theme = useGrokTheme();
+  const dark = isDarkTheme(theme);
+  const costC = dark ? "#FFB066" : "#C25E00";
+  const { rng, setRng, shift, cap, from, to, go, pageable } = useChartRange();
+  const { ref, w, h } = useWidth();
+  const slide = useChartSlide(pageable, go, shift < cap, shift > 0, ref);
+  const narrow = w < 560;
+  const slots = eachDate(from, to);
+  const pending = slots.some((date) => (DAY_MAP.get(date)?.costEst ?? 0) > 0);
+  const H = DESK ? Math.max(1, h) : narrow ? 240 : 280;
+  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={slide.commit} />;
+  const older = shift < cap ? shiftDates(rng, shift + 1) : null;
+  const newer = shift > 0 ? shiftDates(rng, shift - 1) : null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
@@ -2280,25 +2436,11 @@ function SpendChart() {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}{pending && <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} />}</div>
       )}
-      <div ref={ref} onPointerDown={panH.onPointerDown} onPointerMove={panH.onPointerMove} onPointerUp={panH.onPointerUp} onPointerCancel={panH.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { minHeight: H }), ...panH.style }}>
+      <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { height: H, minHeight: H }), ...slide.boxStyle }}>
         {w > 0 && (!DESK || h > 0) && (
-          <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Charging spend per day">
-            {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
-              <g key={f}>
-                <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
-                <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(yMax * f)}`}</text>
-              </g>
-            ))}
-            {rows.map((r, i) => (
-              <g key={`${r.date}-${i}`}>
-                {r.v > 0 && (r.est
-                  ? <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC + "33"} stroke={costC} strokeWidth={1.5} strokeDasharray="4 3" />
-                  : <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC} />)}
-                {r.v > 0 && <text x={cx(i)} y={y(r.v) - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={costC}>{`${r.est ? "≈" : ""}S$${r.v.toFixed(2)}`}</text>}
-                {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
-              </g>
-            ))}
-          </svg>
+          <SlideTrack pageable={pageable} slide={slide} older={older} current={[from, to]} newer={newer}>
+            {(f, t) => <SpendPlot from={f} to={t} rng={rng} w={w} H={H} />}
+          </SlideTrack>
         )}
       </div>
     </div>
