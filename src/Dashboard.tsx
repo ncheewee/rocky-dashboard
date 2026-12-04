@@ -340,6 +340,56 @@ function axisLabel(date: string, i: number, rng: Rng, narrow: boolean): string {
   const md = `${dt.getUTCDate()} ${M[dt.getUTCMonth()] ?? ""}`;
   return rng === "week" ? `${(D3[dt.getUTCDay()] ?? "").slice(0, narrow ? 1 : 3)} ${dt.getUTCDate()}` : (i === 0 || dt.getUTCDate() === 1 ? md : `${dt.getUTCDate()}`);
 }
+const DOW1 = ["S", "M", "T", "W", "T", "F", "S"];
+const MN3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_AXIS_B = 38;
+function dayBand(from: string, to: string, L: number, pw: number) {
+  const days = eachDate(from, to);
+  const n = Math.max(1, days.length);
+  const bw = pw / n;
+  return {
+    days, n, bw,
+    x0: (i: number) => L + i * bw,
+    cx: (i: number) => L + (i + 0.5) * bw,
+    xAt: (date: string, frac = 0.5) => {
+      const i = days.indexOf(date);
+      return i < 0 ? L : L + (i + frac) * bw;
+    },
+    xTime: (t: number) => {
+      const d = isoDay(t);
+      const i = days.indexOf(d);
+      if (i < 0) return t < utc(from) ? L : L + pw;
+      return L + (i + Math.min(1, Math.max(0, (t - utc(d)) / 86400000))) * bw;
+    },
+  };
+}
+function MonthAxis({ from, to, L, pw, T, ph }: { from: string; to: string; L: number; pw: number; T: number; ph: number }) {
+  const theme = useGrokTheme();
+  const weInk = isDarkTheme(theme) ? "#C9A7F5" : "#6C3FA0";
+  const { days, n, bw, x0, cx } = dayBand(from, to, L, pw);
+  const every = bw < 14 ? Math.max(1, Math.ceil(14 / bw)) : 1;
+  const monthLabel = MN3[Number(from.slice(5, 7)) - 1] ?? "";
+  return (
+    <>
+      {days.map((date, i) => {
+        const dt = new Date(utc(date));
+        const wd = dt.getUTCDay();
+        const we = wd === 0 || wd === 6;
+        const show = i === n - 1 || (i % every === 0 && n - 1 - i >= every);
+        return (
+          <g key={date}>
+            {we && <rect x={x0(i)} y={T} width={bw} height={ph} fill="#9B51E0" fillOpacity={0.08} />}
+            <line x1={x0(i)} x2={x0(i)} y1={T} y2={T + ph + 6} stroke={theme.border.default} />
+            {show && <text x={cx(i)} y={T + ph + 15} textAnchor="middle" fontSize={13} fill={we ? weInk : theme.text.tertiary}>{DOW1[wd]}</text>}
+            {show && <text x={cx(i)} y={T + ph + 29} textAnchor="middle" fontSize={13} fontWeight={600} fill={we ? weInk : theme.text.secondary}>{dt.getUTCDate()}</text>}
+          </g>
+        );
+      })}
+      <line x1={x0(n)} x2={x0(n)} y1={T} y2={T + ph + 6} stroke={theme.border.default} />
+      <text x={Math.max(4, L - 8)} y={T + ph + 29} textAnchor="end" fontSize={13} fill={theme.text.tertiary}>{monthLabel}</text>
+    </>
+  );
+}
 function useChartRange() {
   const [rng, setRng] = useState<Rng>("week");
   const [shift, setShift] = useState(0);
@@ -827,25 +877,27 @@ function SohPlot({ view, from, to, w, H, live }: { view: "month" | "year" | "max
   const risk = "#E0453A";
   const [tip, setTip] = useState<number | null>(null);
   const full = view === "max";
+  const month = view === "month";
   const narrow = w < 560;
-  const L = 48, R = DESK ? 14 : 18, T = DESK ? 6 : 22, B = DESK ? 32 : 38;
+  const L = 48, R = DESK ? 14 : 18, T = DESK ? 6 : 22, B = DESK ? (month ? MONTH_AXIS_B : 32) : 38;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const t0 = utc(DELIVERY), t1 = utc(WARRANTY_END), t8 = utc(WARRANTY_Y8);
   const D = 86400000;
   const xMin = utc(from), xMax = utc(to);
   const yMin = full ? 50 : 95, yMax = 108;
-  const x = (t: number) => L + ((t - xMin) / Math.max(1, xMax - xMin)) * pw;
+  const daysX = month ? dayBand(from, to, L, pw) : null;
+  const x = (t: number) => daysX ? daysX.xTime(t) : L + ((t - xMin) / Math.max(1, xMax - xMin)) * pw;
   const y = (v: number) => T + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
   const warr = (t: number) => (t <= t8 ? 100 - (30 * (t - t0)) / (t8 - t0) : 70 - (8 * (t - t8)) / (t1 - t8));
   const yTicks = (full ? [62, 70, 100, 50, 90, 80] : [100, 95, 105])
     .reduce<number[]>((a, v) => (a.every((u) => Math.abs(((u - v) / (yMax - yMin)) * ph) >= 16) ? [...a, v] : a), []);
   const MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const vis = full ? SOH : SOH.filter((p) => p.date >= from && p.date <= to);
-  const xTicksRaw = full
+  const xTicksRaw = month
+    ? []
+    : full
     ? (narrow ? [2026, 2031, 2036] : [2026, 2028, 2030, 2032, 2034, 2036]).map((yr) => ({ t: utc(`${yr}-11-10`), label: narrow ? `${yr}` : `Nov ${yr}` }))
-    : view === "year"
-    ? MN.map((label, m) => ({ t: Date.UTC(Number(from.slice(0, 4)), m, 1), label }))
-    : eachDate(from, to).map((d, i) => ({ t: utc(d), label: i === 0 || Number(d.slice(8, 10)) === 1 ? `${Number(d.slice(8, 10))} ${MN[Number(d.slice(5, 7)) - 1] ?? ""}` : `${Number(d.slice(8, 10))}` }));
+    : MN.map((label, m) => ({ t: Date.UTC(Number(from.slice(0, 4)), m, 1), label }));
   const xTicks = xTicksRaw.reduce<{ t: number; label: string }[]>((a, k) => {
     const prev = a[a.length - 1];
     return !prev || Math.abs(x(k.t) - x(prev.t)) >= 52 ? [...a, k] : a;
@@ -856,8 +908,8 @@ function SohPlot({ view, from, to, w, H, live }: { view: "month" | "year" | "max
     xTicks.push(lastTick);
   }
   const wa = Math.max(xMin, t0);
-  const pts = vis.map((p) => ({ x: x(utc(p.date)), y: y(p.rel) }));
-  const band = pts.length > 1 ? `M${vis.map((p) => `${x(utc(p.date))},${y(p.rel + 1.5)}`).join(" L")} L${[...vis].reverse().map((p) => `${x(utc(p.date))},${y(p.rel - 1.5)}`).join(" L")} Z` : "";
+  const pts = vis.map((p) => ({ x: daysX ? daysX.xAt(p.date) : x(utc(p.date)), y: y(p.rel) }));
+  const band = pts.length > 1 ? `M${vis.map((p, i) => `${pts[i]!.x},${y(p.rel + 1.5)}`).join(" L")} L${[...vis].reverse().map((p, i) => `${pts[vis.length - 1 - i]!.x},${y(p.rel - 1.5)}`).join(" L")} Z` : "";
   const li = vis.length - 1;
   const l = pts[li];
   const last = vis[li];
@@ -865,7 +917,8 @@ function SohPlot({ view, from, to, w, H, live }: { view: "month" | "year" | "max
   const pillW = pill.length * 8.4 + 18;
   const sub = last && !narrow ? `${last.pctNew}% of new` : "";
   const subW = sub ? sub.length * 7.2 : 0;
-  const wx0 = x(wa), wx1 = x(Math.min(xMax, Math.max(xMin, t1))), wy0 = y(warr(wa)), wy1 = y(warr(Math.min(xMax, Math.max(xMin, t1))));
+  const xEnd = daysX ? utc(to) + 86399999 : xMax;
+  const wx0 = x(wa), wx1 = x(Math.min(xEnd, Math.max(xMin, t1))), wy0 = y(warr(wa)), wy1 = y(warr(Math.min(xEnd, Math.max(xMin, t1))));
   const w8 = full ? { x: x(t8), y: y(70) } : null;
   const wd = w8 ? `M${wx0},${wy0} L${w8.x},${w8.y} L${wx1},${wy1}` : `M${wx0},${wy0} L${wx1},${wy1}`;
   const gid = `${view}-${from}`;
@@ -890,6 +943,7 @@ function SohPlot({ view, from, to, w, H, live }: { view: "month" | "year" | "max
             <text x={L - 10} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={v === 62 ? risk : theme.text.tertiary} fontWeight={v === 62 ? 700 : 400}>{`${v}%`}</text>
           </g>
         ))}
+        {month && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
         {xTicks.map((k, i) => (
           <text key={k.t} x={x(k.t)} y={H - B + 26} textAnchor={i === 0 ? "start" : i === xTicks.length - 1 && full ? "end" : "middle"} fontSize={FS} fill={theme.text.tertiary}>{k.label}</text>
         ))}
@@ -1096,18 +1150,11 @@ function socSlice(from: string, to: string) {
 function SocPlot({ from, to, w, H }: { from: string; to: string; w: number; H: number }) {
   const theme = useGrokTheme();
   const { days: sDays, pts: sPts } = socSlice(from, to);
-  const sT0 = from;
-  const L = 46, R = 10, T = DESK ? 8 : 12, B = 46;
+  const L = 46, R = 10, T = DESK ? 8 : 12, B = MONTH_AXIS_B;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const span = sDays * 1440;
   const x = (m: number) => L + (m / span) * pw;
   const y = (v: number) => T + ph - (v / 108) * ph;
-  const dark = isDarkTheme(theme);
-  const weInk = dark ? "#C9A7F5" : "#6C3FA0";
-  const dayW = pw / sDays;
-  const every = dayW < 18 ? Math.ceil(18 / dayW) : 1;
-  const MONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const monthLabel = MONS[Number(sT0.slice(5, 7)) - 1] ?? "";
   return (
     <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery charge over time">
       {(DESK ? [0, 50, 100] : [0, 25, 50, 75, 100]).map((v) => (
@@ -1116,24 +1163,7 @@ function SocPlot({ from, to, w, H }: { from: string; to: string; w: number; H: n
           <text x={L - 8} y={y(v) + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`${v}%`}</text>
         </g>
       ))}
-      {Array.from({ length: sDays }, (_, d) => {
-        const dt = new Date(utc(sT0) + d * 86400000);
-        const wd = dt.getUTCDay();
-        const we = wd === 0 || wd === 6;
-        const cxm = x(d * 1440 + 720);
-        const dow = DOW3[wd] ?? "";
-        const showLab = d % every === 0;
-        return (
-          <g key={`d${d}`}>
-            {we && <rect x={x(d * 1440)} y={T} width={x(1440) - x(0)} height={ph} fill="#9B51E0" fillOpacity={0.08} />}
-            <line x1={x(d * 1440)} x2={x(d * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
-            {showLab && <text x={cxm} y={T + ph + 20} textAnchor="middle" fontSize={13} fill={we ? weInk : theme.text.tertiary}>{dayW >= 30 ? dow : dow.slice(0, 1)}</text>}
-            {showLab && <text x={cxm} y={T + ph + 38} textAnchor="middle" fontSize={FS} fontWeight={700} fill={we ? weInk : theme.text.secondary}>{dt.getUTCDate()}</text>}
-          </g>
-        );
-      })}
-      <line x1={x(sDays * 1440)} x2={x(sDays * 1440)} y1={T} y2={T + ph + 8} stroke={theme.border.default} />
-      <text x={L - 8} y={T + ph + 38} textAnchor="end" fontSize={13} fill={theme.text.tertiary}>{monthLabel}</text>
+      <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />
       {sPts.map((b, i) => {
         if (i === 0) return null;
         const a = sPts[i - 1];
@@ -2272,7 +2302,8 @@ function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: st
   const effC = dark ? "#4FD1DC" : "#007C89";
   const [tip, setTip] = useState<{ x: number; y: number; lines: string[] } | null>(null);
   const narrow = w < 560;
-  const L = 44, R = 46, T = DESK ? 10 : 16, B = 30;
+  const month = rng === "month";
+  const L = 44, R = 46, T = DESK ? 10 : 16, B = month ? MONTH_AXIS_B : 30;
   const pw = Math.max(10, w - L - R);
   const rows = comboRows(from, to, rng, pw, narrow);
   const weekly = rng === "max" && rows.some((r) => r.partial) && eachDate(from, to).length > 0 && pw / Math.max(1, eachDate(from, to).length) < 16;
@@ -2311,24 +2342,25 @@ function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: st
         {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
           <g key={`k${f}`}>
             <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
-            <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
+            <text x={L - 8} y={base - f * ph + (f === 0 && month ? -3 : 5)} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
           </g>
         ))}
         {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => {
           const v = eMin + (eMax - eMin) * f;
           return (
             <g key={`e${f}`}>
-              <text x={w - R + 8} y={ye(v) + 5} textAnchor="start" fontSize={FS} fill={effC}>{fmt1(v)}</text>
+              <text x={w - R + 8} y={ye(v) + (f === 0 && month ? -3 : 5)} textAnchor="start" fontSize={FS} fill={effC}>{fmt1(v)}</text>
             </g>
           );
         })}
+        {month && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
         {rows.map((r, i) => {
           const kx = cx(i) - barW - 1, ux = cx(i) + 1;
           return (
             <g key={`${r.date}-${i}`} opacity={r.partial ? 0.35 : 1}>
               {r.km != null && r.km > 0 && <rect x={kx} y={yk(r.km)} width={barW} height={base - yk(r.km)} rx={3} fill={c[0]} />}
               {r.used != null && r.used > 0 && <rect x={ux} y={yu(r.used)} width={barW} height={base - yu(r.used)} rx={3} fill={c[1]} />}
-              {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+              {!month && (i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
             </g>
           );
         })}
@@ -2396,7 +2428,8 @@ function SpendPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng
     const d = DAY_MAP.get(date);
     return { date, label: axisLabel(date, i, rng, narrow), v: d ? d.cost + d.costEst : 0, est: (d?.costEst ?? 0) > 0 };
   });
-  const L = 52, R = 12, T = 24, B = 30;
+  const month = rng === "month";
+  const L = 52, R = 12, T = 24, B = month ? MONTH_AXIS_B : 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B, base = T + ph;
   const yMax = niceCeil(Math.max(10, ...rows.map((r) => r.v)) * 1.15);
   const bw = pw / Math.max(1, rows.length);
@@ -2409,16 +2442,17 @@ function SpendPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng
       {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
         <g key={f}>
           <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
-          <text x={L - 8} y={base - f * ph + 5} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(yMax * f)}`}</text>
+          <text x={L - 8} y={base - f * ph + (f === 0 && month ? -3 : 5)} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(yMax * f)}`}</text>
         </g>
       ))}
+      {month && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
       {rows.map((r, i) => (
         <g key={`${r.date}-${i}`}>
           {r.v > 0 && (r.est
             ? <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC + "33"} stroke={costC} strokeWidth={1.5} strokeDasharray="4 3" />
             : <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC} />)}
           {r.v > 0 && <text x={cx(i)} y={y(r.v) - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={costC}>{`${r.est ? "≈" : ""}S$${r.v.toFixed(2)}`}</text>}
-          {(i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+          {!month && (i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
         </g>
       ))}
     </svg>
