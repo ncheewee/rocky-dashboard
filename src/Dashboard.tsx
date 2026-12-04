@@ -462,17 +462,7 @@ function SlideTrack({ pageable, slide, older, current, newer, children }: {
     </div>
   );
 }
-function ShiftPills({ show, shift, cap, onShift, children }: { show: boolean; shift: number; cap: number; onShift: (dir: -1 | 1) => void; children: ReactNode }) {
-  const theme = useGrokTheme();
-  if (!show) return <>{children}</>;
-  const arrow = (dir: -1 | 1) => {
-    const dis = dir < 0 ? shift >= cap : shift <= 0;
-    return (
-      <button type="button" aria-label={dir < 0 ? "Older" : "Newer"} disabled={dis} onClick={() => onShift(dir)} style={{ width: 32, height: 32, flex: "none", borderRadius: 999, border: `1px solid ${theme.border.default}`, background: "transparent", color: theme.text.primary, opacity: dis ? 0.3 : 1, fontSize: 20, fontWeight: 700, lineHeight: "18px", cursor: dis ? "default" : "pointer", fontFamily: "inherit", padding: 0 }}>{dir < 0 ? "‹" : "›"}</button>
-    );
-  };
-  return <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>{arrow(-1)}{children}{arrow(1)}</div>;
-}
+
 function prevDates(r: Rng): [string, string] | null {
   if (r === "max") return null;
   if (r === "week") return PREV_WK ? [PREV_WK.from, PREV_WK.to] : null;
@@ -783,14 +773,33 @@ function HoverTip({ x, y, boxW, boxH, lines }: { x: number; y: number; boxW: num
   );
 }
 
-function Pills<T extends string>({ options, value, onChange, column = false }: { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; column?: boolean }) {
+function Pills<T extends string>({ options, value, onChange, column = false, page }: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
+  column?: boolean;
+  page?: { canLeft: boolean; canRight: boolean; onShift: (dir: -1 | 1) => void };
+}) {
   const theme = useGrokTheme();
+  const onC = isDarkTheme(theme) ? "#5DD47A" : "#1E7E34";
+  const offC = theme.text.tertiary;
   return (
     <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column ? "nowrap" : "wrap", gap: 6, maxWidth: "100%", minWidth: 0 }}>
       {options.map((o) => {
         const on = o.value === value;
+        const arrows = !!(on && page);
+        const shell = { fontSize: 14, fontWeight: 600, lineHeight: "18px", padding: arrows ? "5px 8px" : "7px 14px", borderRadius: 999, border: `1px solid ${theme.border.default}`, background: on ? theme.bg.base : "transparent", color: on ? theme.text.primary : theme.text.secondary, fontFamily: "inherit", display: "flex", alignItems: "center", gap: 2 } as const;
+        if (arrows && page) {
+          const arrow = (dir: -1 | 1) => {
+            const ok = dir < 0 ? page.canLeft : page.canRight;
+            return (
+              <button type="button" aria-label={dir < 0 ? "Older" : "Newer"} disabled={!ok} onClick={() => page.onShift(dir)} style={{ width: 20, height: 20, flex: "none", border: "none", background: "transparent", color: ok ? onC : offC, fontSize: 18, fontWeight: 700, lineHeight: "18px", cursor: ok ? "pointer" : "default", fontFamily: "inherit", padding: 0 }}>{dir < 0 ? "‹" : "›"}</button>
+            );
+          };
+          return <div key={o.value} role="group" aria-label={o.label} style={shell}>{arrow(-1)}<span style={{ padding: "0 4px" }}>{o.label}</span>{arrow(1)}</div>;
+        }
         return (
-          <button key={o.value} type="button" onClick={() => onChange(o.value)} style={{ fontSize: 14, fontWeight: 600, lineHeight: "18px", padding: "7px 14px", borderRadius: 999, border: `1px solid ${theme.border.default}`, background: on ? theme.bg.base : "transparent", color: on ? theme.text.primary : theme.text.secondary, cursor: "pointer", fontFamily: "inherit" }}>{o.label}</button>
+          <button key={o.value} type="button" onClick={() => onChange(o.value)} style={{ ...shell, cursor: "pointer" }}>{o.label}</button>
         );
       })}
     </div>
@@ -951,9 +960,12 @@ function SohPanel() {
   const narrow = w < 560;
   const H = DESK ? Math.max(1, h) : narrow ? 280 : 330;
   const sohPills = (
-    <ShiftPills show={pageable} shift={s} cap={cap} onShift={slide.commit}>
-      <Pills<"month" | "year" | "max"> options={[{ value: "month", label: "Month" }, { value: "year", label: "Year" }, { value: "max", label: "Max" }]} value={view} onChange={(v: "month" | "year" | "max") => setView(v)} />
-    </ShiftPills>
+    <Pills<"month" | "year" | "max">
+      options={[{ value: "month", label: "Month" }, { value: "year", label: "Year" }, { value: "max", label: "Max" }]}
+      value={view}
+      onChange={(v: "month" | "year" | "max") => setView(v)}
+      page={pageable ? { canLeft: s < cap, canRight: s > 0, onShift: slide.commit } : undefined}
+    />
   );
   const older = pageable && s < cap ? sohDates(view, s + 1) : null;
   const newer = pageable && s > 0 ? sohDates(view, s - 1) : null;
@@ -2233,9 +2245,8 @@ function tightAxis(vals: number[]): [number, number] {
 }
 const fmt1 = (v: number) => (Math.round(v * 10) / 10).toString();
 function RangePills({ v, set, shift = 0, cap = 0, onShift }: { v: Rng; set: (r: Rng) => void; shift?: number; cap?: number; onShift?: (dir: -1 | 1) => void }) {
-  const pills = <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} />;
-  if (!onShift || v === "max") return pills;
-  return <ShiftPills show shift={shift} cap={cap} onShift={onShift}>{pills}</ShiftPills>;
+  const page = onShift && v !== "max" ? { canLeft: shift < cap, canRight: shift > 0, onShift } : undefined;
+  return <Pills<Rng> options={RNG_OPTS} value={v} onChange={(r: Rng) => set(r)} page={page} />;
 }
 function comboRows(from: string, to: string, rng: Rng, pw: number, narrow: boolean): DRow[] {
   const slots = eachDate(from, to);

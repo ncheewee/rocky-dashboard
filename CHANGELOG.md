@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-04
+- [grok] Chart ‹ › sit on the selected Week/Month (and Battery health Month/Year) chip: green when that direction can page, grey when it cannot. Phone unchanged.
 - [grok] Week/Month charts: ‹ › arrows (right greyed on the latest window) and a slide when paging. Battery health chips Month / Year / Max; Month and Year use calendar x-axis ranges. Phone unchanged.
 
 ## 2026-12-03
