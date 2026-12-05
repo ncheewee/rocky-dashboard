@@ -800,9 +800,9 @@ function ChartLegend({ items, stack = false, cols, align = "start" }: { items: {
 function HeadRow({ title, children, nowrap = false }: { title: string; children?: ReactNode; nowrap?: boolean }) {
   const theme = useGrokTheme();
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: nowrap ? 6 : 12, flexWrap: nowrap ? "nowrap" : "wrap", flex: "none", minWidth: 0, overflow: nowrap ? "hidden" : undefined }}>
+    <div style={{ display: "flex", alignItems: "center", gap: nowrap ? 4 : 12, flexWrap: nowrap ? "nowrap" : "wrap", flex: "none", minWidth: 0, overflow: nowrap ? "hidden" : undefined }}>
       <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: "var(--rk-h, 24px)", lineHeight: "var(--rk-hlh, 30px)", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary, whiteSpace: "nowrap" }}>{title}</h2>
-      {children && <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: nowrap ? 3 : 10, flexWrap: nowrap ? "nowrap" : "wrap", minWidth: 0, flex: nowrap ? "1 1 auto" : "none", overflow: nowrap ? "hidden" : undefined }}>{children}</div>}
+      {children && <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: nowrap ? 2 : 10, flexWrap: nowrap ? "nowrap" : "wrap", minWidth: 0, flex: nowrap ? "1 1 auto" : "none", overflow: nowrap ? "hidden" : undefined }}>{children}</div>}
     </div>
   );
 }
@@ -870,12 +870,12 @@ function Pills<T extends string>({ options, value, onChange, column = false, pag
   const onC = isDarkTheme(theme) ? "#5DD47A" : "#1E7E34";
   const offC = theme.text.tertiary;
   return (
-    <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column || tight || mini ? "nowrap" : "wrap", gap: mini ? 3 : tight ? 4 : 6, maxWidth: "100%", minWidth: 0, flex: "none" }}>
+    <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column || tight || mini ? "nowrap" : "wrap", gap: mini ? 2 : tight ? 4 : 6, maxWidth: "100%", minWidth: 0, flex: "none" }}>
       {options.map((o) => {
         const on = o.value === value;
         const arrows = !!(on && page);
         const tone = tones?.[o.value];
-        const shell = { fontSize: mini ? 13 : 14, fontWeight: 600, lineHeight: mini ? "16px" : "18px", padding: arrows ? "5px 8px" : mini ? "1px 6px" : tight ? "5px 8px" : "7px 14px", borderRadius: 999, border: `1px solid ${tone ? tone.border : theme.border.default}`, background: on ? (tone ? tone.fill : theme.bg.base) : "transparent", color: on ? (tone ? tone.ink : theme.text.primary) : (tone ? tone.border : theme.text.secondary), fontFamily: "inherit", display: "flex", alignItems: "center", gap: 2, flex: "none", whiteSpace: "nowrap" as const } as const;
+        const shell = { fontSize: mini ? 13 : 14, fontWeight: 600, lineHeight: mini ? "16px" : "18px", padding: arrows ? "5px 8px" : mini ? "1px 5px" : tight ? "5px 8px" : "7px 14px", borderRadius: 999, border: `1px solid ${tone ? tone.border : theme.border.default}`, background: on ? (tone ? tone.fill : theme.bg.base) : "transparent", color: on ? (tone ? tone.ink : theme.text.primary) : (tone ? tone.border : theme.text.secondary), fontFamily: "inherit", display: "flex", alignItems: "center", gap: 2, flex: "none", whiteSpace: "nowrap" as const } as const;
         if (arrows && page) {
           const arrow = (dir: -1 | 1) => {
             const ok = dir < 0 ? page.canLeft : page.canRight;
@@ -1692,7 +1692,7 @@ function DriveHeatmap({ range, mode: modeIn, onMode }: { range?: ChartRange; mod
     : rng === "month"
       ? `${MN3[Number(from.slice(5, 7)) - 1]} ${from.slice(0, 4)}`
       : `${Number(START_DATE.slice(8, 10))} ${MN3[Number(START_DATE.slice(5, 7)) - 1]}–now`;
-  const weInk = dark ? "#C9A7F5" : "#6C3FA0";
+  const weInk = dark ? "#9B51E0" : "#4E2378";
   const dayFill = (d: string): { bg: string; ink: string } | null => {
     if (!has(d)) return null;
     if (mode === "eff") {
@@ -1736,7 +1736,7 @@ function DriveHeatmap({ range, mode: modeIn, onMode }: { range?: ChartRange; mod
         onPointerEnter={(e) => { if (!outside) showDayTip(e, d); }}
         onPointerMove={(e) => { if (!outside) showDayTip(e, d); }}
         onPointerLeave={() => { if (DESK) setTip(null); }}
-        style={{ minWidth: 0, minHeight: DESK ? 0 : 44, height: DESK ? "100%" : undefined, borderRadius: 8, background: s ? s.bg : "transparent", color: s ? s.ink : theme.text.tertiary, border: s ? "none" : `1px ${has(d) ? "solid" : "dashed"} ${we && !outside ? "#6C3FA0" : theme.border.subtle}`, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "3px 4px", boxSizing: "border-box", overflow: "hidden", cursor: has(d) ? "pointer" : "default" }}
+        style={{ minWidth: 0, minHeight: DESK ? 0 : 44, height: DESK ? "100%" : undefined, borderRadius: 8, background: s ? s.bg : "transparent", color: s ? s.ink : theme.text.tertiary, border: s ? "none" : `1px ${has(d) ? "solid" : "dashed"} ${we && !outside ? weInk : theme.border.subtle}`, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "3px 4px", boxSizing: "border-box", overflow: "hidden", cursor: has(d) ? "pointer" : "default" }}
       >
         <span style={{ fontSize: 13, lineHeight: "13px", fontWeight: we ? 700 : 500, color: we && !outside ? weInk : undefined, opacity: we || !DESK ? 1 : 0.62, alignSelf: "flex-start", flex: "none" }}>{Number(d.slice(8, 10))}</span>
         <span style={{ fontSize: 13, lineHeight: "13px", fontWeight: 800, textAlign: "right", alignSelf: "flex-end", marginTop: "auto", flex: "none" }}>{outside || !has(d) ? "" : total(d)}</span>
@@ -2824,7 +2824,7 @@ function Screen2() {
   const gap = "var(--rk-gap, 16px)";
   const strip = { display: "flex", alignItems: "center", gap: 10, minWidth: 0, minHeight: 36, paddingBottom: 8, borderBottom: `1px solid ${theme.border.default}` };
   const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
-  const modePills = <Pills<"eff" | "km" | "min"> options={MODE_SHORT} value={mode} onChange={setMode} mini tones={MODE_TONES} />;
+  const modePills = <Pills<"eff" | "km" | "min"> options={NARROW ? MODE_SHORT : MODE_OPTS} value={mode} onChange={setMode} mini tones={MODE_TONES} />;
   const unit = <span style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>kWh/100 km</span>;
   const padL = { minWidth: 0, minHeight: 0, paddingRight: 12 };
   const padR = { minWidth: 0, minHeight: 0, paddingLeft: 12 };
@@ -2838,7 +2838,7 @@ function Screen2() {
             <span style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{periodCaption(rng, from, to)}</span>
             <div style={{ marginLeft: "auto", display: "flex", minWidth: 0 }}>{pills}</div>
           </div>
-          <div style={{ ...padL, gridColumn: 1, gridRow: 2, overflow: "hidden" }}><HeadRow title="Driving Heatmap" nowrap>{modePills}</HeadRow></div>
+          <div style={{ ...padL, paddingRight: 8, gridColumn: 1, gridRow: 2, overflow: "hidden" }}><HeadRow title="Driving Heatmap" nowrap>{modePills}</HeadRow></div>
           <div aria-hidden style={{ gridColumn: 2, gridRow: "2 / span 2", background: theme.border.default }} />
           <div style={{ ...padR, gridColumn: 3, gridRow: 2 }}><HeadRow title="Efficiency by speed">{unit}</HeadRow></div>
           <div style={{ ...padL, gridColumn: 1, gridRow: 3, display: "flex", flexDirection: "column", minHeight: 0 }}><DriveHeatmap range={range} mode={mode} onMode={setMode} /></div>
