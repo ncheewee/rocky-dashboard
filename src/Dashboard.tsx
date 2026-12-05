@@ -797,12 +797,12 @@ function ChartLegend({ items, stack = false, cols, align = "start" }: { items: {
   );
 }
 
-function HeadRow({ title, children }: { title: string; children?: ReactNode }) {
+function HeadRow({ title, children, nowrap = false }: { title: string; children?: ReactNode; nowrap?: boolean }) {
   const theme = useGrokTheme();
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", flex: "none", minWidth: 0 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: nowrap ? 6 : 12, flexWrap: nowrap ? "nowrap" : "wrap", flex: "none", minWidth: 0, overflow: nowrap ? "hidden" : undefined }}>
       <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: "var(--rk-h, 24px)", lineHeight: "var(--rk-hlh, 30px)", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary, whiteSpace: "nowrap" }}>{title}</h2>
-      {children && <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0 }}>{children}</div>}
+      {children && <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", justifyContent: "flex-end", gap: nowrap ? 3 : 10, flexWrap: nowrap ? "nowrap" : "wrap", minWidth: 0, flex: nowrap ? "1 1 auto" : "none", overflow: nowrap ? "hidden" : undefined }}>{children}</div>}
     </div>
   );
 }
@@ -846,30 +846,36 @@ const MODE_OPTS: { value: "eff" | "km" | "min"; label: string }[] = [
   { value: "km", label: "Distance" },
   { value: "min", label: "Duration" },
 ];
+const MODE_SHORT: { value: "eff" | "km" | "min"; label: string }[] = [
+  { value: "eff", label: "Eff" },
+  { value: "km", label: "Dist" },
+  { value: "min", label: "Time" },
+];
 const MODE_TONES: Record<"eff" | "km" | "min", { border: string; fill: string; ink: string }> = {
   eff: { border: "#2E9E4F", fill: "#2E9E4F", ink: "#FFFFFF" },
   km: { border: "#2F80ED", fill: "#2F80ED", ink: "#FFFFFF" },
   min: { border: "#F2994A", fill: "#F2994A", ink: "#1F2933" },
 };
-function Pills<T extends string>({ options, value, onChange, column = false, page, tight = false, tones }: {
+function Pills<T extends string>({ options, value, onChange, column = false, page, tight = false, mini = false, tones }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
   column?: boolean;
   page?: { canLeft: boolean; canRight: boolean; onShift: (dir: -1 | 1) => void };
   tight?: boolean;
+  mini?: boolean;
   tones?: Partial<Record<T, { border: string; fill: string; ink: string }>>;
 }) {
   const theme = useGrokTheme();
   const onC = isDarkTheme(theme) ? "#5DD47A" : "#1E7E34";
   const offC = theme.text.tertiary;
   return (
-    <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column || tight ? "nowrap" : "wrap", gap: tight ? 4 : 6, maxWidth: "100%", minWidth: 0 }}>
+    <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column || tight || mini ? "nowrap" : "wrap", gap: mini ? 3 : tight ? 4 : 6, maxWidth: "100%", minWidth: 0, flex: "none" }}>
       {options.map((o) => {
         const on = o.value === value;
         const arrows = !!(on && page);
         const tone = tones?.[o.value];
-        const shell = { fontSize: 14, fontWeight: 600, lineHeight: "18px", padding: arrows ? "5px 8px" : tight ? "5px 8px" : "7px 14px", borderRadius: 999, border: `1px solid ${tone ? tone.border : theme.border.default}`, background: on ? (tone ? tone.fill : theme.bg.base) : "transparent", color: on ? (tone ? tone.ink : theme.text.primary) : (tone ? tone.border : theme.text.secondary), fontFamily: "inherit", display: "flex", alignItems: "center", gap: 2 } as const;
+        const shell = { fontSize: mini ? 13 : 14, fontWeight: 600, lineHeight: mini ? "16px" : "18px", padding: arrows ? "5px 8px" : mini ? "1px 6px" : tight ? "5px 8px" : "7px 14px", borderRadius: 999, border: `1px solid ${tone ? tone.border : theme.border.default}`, background: on ? (tone ? tone.fill : theme.bg.base) : "transparent", color: on ? (tone ? tone.ink : theme.text.primary) : (tone ? tone.border : theme.text.secondary), fontFamily: "inherit", display: "flex", alignItems: "center", gap: 2, flex: "none", whiteSpace: "nowrap" as const } as const;
         if (arrows && page) {
           const arrow = (dir: -1 | 1) => {
             const ok = dir < 0 ? page.canLeft : page.canRight;
@@ -1114,17 +1120,8 @@ function KmLegend() {
   );
 }
 
-function DistanceCalendar({ stack = false }: { stack?: boolean } = {}) {
-  const theme = useGrokTheme();
-  const dark = isDarkTheme(theme);
-  const BINS = dark ? BINS_D : BINS_L;
-  const { ref, w } = useWidth();
-  const wide = DESK || w >= 900;
-  const sideBySide = wide && !stack;
-  const byDate = new Map<string, Day>();
-  DAILY.forEach((d) => byDate.set(d.date, d));
-  const names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+function calendarMonths(): { y: number; m: number }[] {
   const months: { y: number; m: number }[] = [];
   let yy = Number(START_DATE.slice(0, 4)), mm = Number(START_DATE.slice(5, 7));
   const ey = Number(TODAY.slice(0, 4)), em = Number(TODAY.slice(5, 7));
@@ -1133,21 +1130,42 @@ function DistanceCalendar({ stack = false }: { stack?: boolean } = {}) {
     mm += 1;
     if (mm > 12) { mm = 1; yy += 1; }
   }
-  // desktop Window 2: two months stacked; until a 2nd month exists, the next month shows as an empty grid
-  const pair = [...months];
+  return months;
+}
+function stackedMonthPair(): { y: number; m: number }[] {
+  const pair = [...calendarMonths()];
   const lastM = pair[pair.length - 1];
   if (pair.length < 2 && lastM) pair.push(lastM.m === 12 ? { y: lastM.y + 1, m: 1 } : { y: lastM.y, m: lastM.m + 1 });
-  const shown = wide ? pair.slice(-2) : [...months].reverse();
+  return pair.slice(-2);
+}
+function monthLabel(y: number, m: number) {
+  return `${MONTH_NAMES[m - 1]} ${y}`;
+}
+
+function DistanceCalendar({ stack = false, hideFirstTitle = false }: { stack?: boolean; hideFirstTitle?: boolean } = {}) {
+  const theme = useGrokTheme();
+  const dark = isDarkTheme(theme);
+  const BINS = dark ? BINS_D : BINS_L;
+  const { ref, w } = useWidth();
+  const wide = DESK || w >= 900;
+  const sideBySide = wide && !stack;
+  const byDate = new Map<string, Day>();
+  DAILY.forEach((d) => byDate.set(d.date, d));
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  const months = calendarMonths();
+  const shown = wide ? stackedMonthPair() : [...months].reverse();
   const box = DESK ? "var(--rk-box, 14px)" : 14;
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? box : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: 0, flex: DESK ? 1 : undefined }}>
       <div style={sideBySide ? { display: "grid", gridTemplateColumns: DESK ? "repeat(2, minmax(0, 1fr))" : "repeat(2, minmax(0, 520px))", gap: DESK ? 20 : 48, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 } : { display: "flex", flexDirection: "column", gap: DESK ? box : 24, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 }}>
-        {shown.map(({ y, m }) => {
+        {shown.map(({ y, m }, mi) => {
           const offset = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
           const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
           return (
             <div key={`${y}-${m}`} style={{ minWidth: 0, width: "100%", maxWidth: sideBySide ? undefined : (DESK ? undefined : 560), height: DESK && !stack ? "100%" : undefined, minHeight: 0, display: DESK ? "flex" : undefined, flexDirection: DESK ? "column" : undefined, overflow: DESK ? "hidden" : undefined, flex: DESK ? "1 1 0" : undefined }}>
-              <div style={{ fontSize: DESK ? 14 : 15, fontWeight: 600, color: theme.text.primary, marginBottom: DESK ? 6 : 8, flex: "none" }}>{`${names[m - 1]} ${y}`}</div>
+              {!(hideFirstTitle && mi === 0) && (
+              <div style={{ fontSize: DESK ? 14 : 15, fontWeight: 600, color: theme.text.primary, marginBottom: DESK ? 6 : 8, flex: "none" }}>{monthLabel(y, m)}</div>
+              )}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridTemplateRows: DESK ? "auto repeat(6, minmax(0, 1fr))" : undefined, gap: DESK ? 3 : 4, flex: DESK ? 1 : undefined, minHeight: 0 }}>
                 {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
                   <div key={`h${i}`} style={{ fontSize: 13, color: theme.text.tertiary, fontWeight: 400, textAlign: "center", paddingBottom: DESK ? 0 : 2 }}>{d}</div>
@@ -1163,7 +1181,7 @@ function DistanceCalendar({ stack = false }: { stack?: boolean } = {}) {
                   return (
                     <div
                       key={key}
-                      title={outside ? undefined : km === null ? `${day} ${names[m - 1]}: no data yet` : `${day} ${names[m - 1]}: ${Math.round(km)} km`}
+                      title={outside ? undefined : km === null ? `${day} ${MONTH_NAMES[m - 1]}: no data yet` : `${day} ${MONTH_NAMES[m - 1]}: ${Math.round(km)} km`}
                       style={{ aspectRatio: DESK ? undefined : "1 / 1", height: DESK ? "100%" : undefined, minHeight: 0, borderRadius: 8, background: style ? style.bg : "transparent", color: style ? style.ink : theme.text.tertiary, border: style ? "none" : `1px solid ${theme.border.subtle}`, display: "flex", flexDirection: "column", justifyContent: "space-between", alignItems: DESK ? undefined : undefined, padding: DESK ? "3px 4px" : "4px 5px", minWidth: 0, overflow: "hidden", boxSizing: "border-box" }}
                     >
                       <span style={{ fontSize: 13, lineHeight: "13px", fontWeight: 500, opacity: DESK ? 0.7 : 1, alignSelf: "flex-start", flex: "none" }}>{day}</span>
@@ -1808,7 +1826,7 @@ function DriveHeatmap({ range, mode: modeIn, onMode }: { range?: ChartRange; mod
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, maxWidth: DESK ? "none" : 760, height: DESK ? "100%" : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined, position: "relative" }}>
       {DESK ? (
-        shared ? <div style={{ flex: "none" }}>{heatPills}</div> : (
+        shared ? null : (
           <HeadRow title="Driving Heatmap">
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>{heatPills}{rngPills}</div>
           </HeadRow>
@@ -2802,32 +2820,36 @@ function Screen2() {
   const range = useChartRange();
   const { rng, setRng, shift, cap, go, from, to } = range;
   const [mode, setMode] = useState<"eff" | "km" | "min">("eff");
-  const framed = { display: "flex", flexDirection: "column" as const, minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: "var(--rk-box, 14px) calc(var(--rk-box, 14px) + 4px)", boxSizing: "border-box" as const };
+  const framed = { minWidth: 0, minHeight: 0, overflow: "hidden" as const, border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: "var(--rk-box, 14px) calc(var(--rk-box, 14px) + 4px)", boxSizing: "border-box" as const };
   const gap = "var(--rk-gap, 16px)";
-  const strip = { display: "flex", alignItems: "center", gap: 10, flex: "none" as const, minWidth: 0, minHeight: 36, paddingBottom: 8, borderBottom: `1px solid ${theme.border.default}` };
+  const strip = { display: "flex", alignItems: "center", gap: 10, minWidth: 0, minHeight: 36, paddingBottom: 8, borderBottom: `1px solid ${theme.border.default}` };
   const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
+  const modePills = <Pills<"eff" | "km" | "min"> options={MODE_SHORT} value={mode} onChange={setMode} mini tones={MODE_TONES} />;
   const unit = <span style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>kWh/100 km</span>;
   const padL = { minWidth: 0, minHeight: 0, paddingRight: 12 };
   const padR = { minWidth: 0, minHeight: 0, paddingLeft: 12 };
+  const first = stackedMonthPair()[0];
+  const firstMonth = first ? monthLabel(first.y, first.m) : "";
   return (
     <DeskWin>
-      <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap }}>
-        <div style={{ ...framed, gap: 8 }}>
-          <div style={strip}>
+      <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gridTemplateRows: "auto auto minmax(0, 1fr)", columnGap: gap, rowGap: 8 }}>
+        <div style={{ ...framed, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 1px minmax(0, 1fr)", gridTemplateRows: "subgrid", gridRow: "1 / span 3", columnGap: 0 }}>
+          <div style={{ ...strip, gridColumn: "1 / -1", gridRow: 1 }}>
             <span style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{periodCaption(rng, from, to)}</span>
             <div style={{ marginLeft: "auto", display: "flex", minWidth: 0 }}>{pills}</div>
           </div>
-          <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 1px minmax(0, 1fr)", gridTemplateRows: "auto minmax(0, 1fr)", columnGap: 0, rowGap: 8 }}>
-            <div style={{ ...padL, gridColumn: 1, gridRow: 1 }}><HeadRow title="Driving Heatmap" /></div>
-            <div aria-hidden style={{ gridColumn: 2, gridRow: "1 / -1", background: theme.border.default }} />
-            <div style={{ ...padR, gridColumn: 3, gridRow: 1 }}><HeadRow title="Efficiency by speed">{unit}</HeadRow></div>
-            <div style={{ ...padL, gridColumn: 1, gridRow: 2, display: "flex", flexDirection: "column" }}><DriveHeatmap range={range} mode={mode} onMode={setMode} /></div>
-            <div style={{ ...padR, gridColumn: 3, gridRow: 2, display: "flex", flexDirection: "column" }}><SpeedBands range={range} compact /></div>
-          </div>
+          <div style={{ ...padL, gridColumn: 1, gridRow: 2, overflow: "hidden" }}><HeadRow title="Driving Heatmap" nowrap>{modePills}</HeadRow></div>
+          <div aria-hidden style={{ gridColumn: 2, gridRow: "2 / span 2", background: theme.border.default }} />
+          <div style={{ ...padR, gridColumn: 3, gridRow: 2 }}><HeadRow title="Efficiency by speed">{unit}</HeadRow></div>
+          <div style={{ ...padL, gridColumn: 1, gridRow: 3, display: "flex", flexDirection: "column", minHeight: 0 }}><DriveHeatmap range={range} mode={mode} onMode={setMode} /></div>
+          <div style={{ ...padR, gridColumn: 3, gridRow: 3, display: "flex", flexDirection: "column", minHeight: 0 }}><SpeedBands range={range} compact /></div>
         </div>
-        <div style={{ ...framed, gap: "var(--rk-box, 14px)" }}>
-          <HeadRow title="Daily distance"><KmLegend /></HeadRow>
-          <DistanceCalendar stack />
+        <div style={{ ...framed, display: "grid", gridTemplateRows: "subgrid", gridRow: "1 / span 3", columnGap: 0 }}>
+          <div style={{ ...strip, borderBottomColor: "transparent", gridRow: 1 }}>
+            <HeadRow title="Daily distance"><KmLegend /></HeadRow>
+          </div>
+          <div style={{ gridRow: 2, display: "flex", alignItems: "center", minWidth: 0, minHeight: "var(--rk-hlh, 30px)", fontSize: 14, fontWeight: 600, color: theme.text.primary }}>{firstMonth}</div>
+          <div style={{ gridRow: 3, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><DistanceCalendar stack hideFirstTitle /></div>
         </div>
       </div>
     </DeskWin>
