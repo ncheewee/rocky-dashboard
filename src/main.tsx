@@ -47,3 +47,20 @@ function App() {
 }
 
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);
+
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL })
+      .then((registration) => {
+        void registration.update();
+        const wake = (worker: ServiceWorker | null) => { worker?.postMessage({ type: "SKIP_WAITING" }); };
+        if (registration.waiting) wake(registration.waiting);
+        registration.addEventListener("updatefound", () => {
+          const worker = registration.installing;
+          worker?.addEventListener("statechange", () => { if (worker.state === "installed") wake(worker); });
+        });
+      })
+      .catch(() => { /* install still works from the manifest */ });
+  });
+}
