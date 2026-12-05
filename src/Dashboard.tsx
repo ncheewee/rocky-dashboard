@@ -1079,13 +1079,14 @@ function binOf(km: number): number {
   return 5;
 }
 
-function DistanceCalendar() {
+function DistanceCalendar({ stack = false }: { stack?: boolean } = {}) {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
   const weInk = dark ? "#C9A7F5" : "#6C3FA0";
   const BINS = dark ? BINS_D : BINS_L;
   const { ref, w } = useWidth();
   const wide = DESK || w >= 900;
+  const sideBySide = wide && !stack;
   const byDate = new Map<string, Day>();
   DAILY.forEach((d) => byDate.set(d.date, d));
   const names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -1098,19 +1099,19 @@ function DistanceCalendar() {
     mm += 1;
     if (mm > 12) { mm = 1; yy += 1; }
   }
-  // desktop: 2 months side by side (latest two; until a 2nd month exists, the next month shows as an empty grid)
+  // desktop Window 2: two months stacked; until a 2nd month exists, the next month shows as an empty grid
   const pair = [...months];
   const lastM = pair[pair.length - 1];
   if (pair.length < 2 && lastM) pair.push(lastM.m === 12 ? { y: lastM.y + 1, m: 1 } : { y: lastM.y, m: lastM.m + 1 });
   const shown = wide ? pair.slice(-2) : [...months].reverse();
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: 0 }}>
-      <div style={wide ? { display: "grid", gridTemplateColumns: DESK ? "repeat(2, minmax(0, 1fr))" : "repeat(2, minmax(0, 520px))", gap: DESK ? 20 : 48, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 } : { display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
+      <div style={sideBySide ? { display: "grid", gridTemplateColumns: DESK ? "repeat(2, minmax(0, 1fr))" : "repeat(2, minmax(0, 520px))", gap: DESK ? 20 : 48, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 } : { display: "flex", flexDirection: "column", gap: DESK ? 12 : 24, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 }}>
         {shown.map(({ y, m }) => {
           const offset = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
           const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
           return (
-            <div key={`${y}-${m}`} style={{ minWidth: 0, width: "100%", maxWidth: wide ? undefined : 560, height: DESK ? "100%" : undefined, minHeight: 0, display: DESK ? "flex" : undefined, flexDirection: DESK ? "column" : undefined, overflow: DESK ? "hidden" : undefined }}>
+            <div key={`${y}-${m}`} style={{ minWidth: 0, width: "100%", maxWidth: sideBySide ? undefined : (DESK ? undefined : 560), height: DESK && !stack ? "100%" : undefined, minHeight: 0, display: DESK ? "flex" : undefined, flexDirection: DESK ? "column" : undefined, overflow: DESK ? "hidden" : undefined, flex: DESK ? 1 : undefined }}>
               <div style={{ fontSize: DESK ? 14 : 15, fontWeight: 600, color: theme.text.primary, marginBottom: DESK ? 4 : 8, flex: "none" }}>{`${names[m - 1]} ${y}`}</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridTemplateRows: DESK ? "auto repeat(6, minmax(0, 1fr))" : undefined, gap: DESK ? 3 : 4, flex: DESK ? 1 : undefined, minHeight: 0 }}>
                 {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
@@ -1491,12 +1492,14 @@ function kmStyle(v: number, dark = false): { bg: string; ink: string } {
   return dark ? { bg: b.bgD, ink: b.inkD } : { bg: b.bg, ink: b.ink };
 }
 
-function DriveHeatmap() {
+function DriveHeatmap({ range }: { range?: ChartRange } = {}) {
   const theme = useGrokTheme();
   const { ref, w, h: panelH } = useWidth();
   const gridBox = useWidth();
   const dark = isDarkTheme(theme);
-  const { rng, setRng, shift, cap, from, to, go: pageGo, pageable } = useChartRange();
+  const own = useChartRange();
+  const { rng, setRng, shift, cap, from, to, go: pageGo, pageable } = range ?? own;
+  const shared = !!range;
   const rngSlide = useChartSlide(DESK && rng === "month", pageGo, shift < cap, shift > 0, gridBox.ref);
   const labelW = 34;
   const all = Object.keys(DRIVE_MIN).sort();
@@ -1768,9 +1771,13 @@ function DriveHeatmap() {
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, maxWidth: DESK ? "none" : 760, height: DESK ? "100%" : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined, position: "relative" }}>
       {DESK ? (
-        <HeadRow title="Driving Heatmap">
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>{heatPills}{rngPills}</div>
-        </HeadRow>
+        shared ? (
+          <div style={{ flex: "none" }}>{heatPills}</div>
+        ) : (
+          <HeadRow title="Driving Heatmap">
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>{heatPills}{rngPills}</div>
+          </HeadRow>
+        )
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "none" }}>{heatPills}{rngPills}</div>
       )}
@@ -1815,20 +1822,33 @@ function DriveHeatmap() {
   );
 }
 
-function SpeedBands() {
+function SpeedBands({ range, compact = false }: { range?: ChartRange; compact?: boolean } = {}) {
   const theme = useGrokTheme();
-  const { rng, setRng, shift, cap, go: pageGo, pageable } = useChartRange();
+  const own = useChartRange();
+  const { rng, setRng, shift, cap, go: pageGo, pageable } = range ?? own;
+  const shared = !!range;
   const { ref } = useWidth();
   const slide = useChartSlide(pageable, pageGo, shift < cap, shift > 0, ref);
   const rows = speedFor(rng, shift);
   const max = Math.max(1, ...rows.map((s) => s.eff ?? 0));
   const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={slide.commit} />;
   const body = (
-        <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ display: "flex", flexDirection: "column", justifyContent: DESK ? "space-between" : undefined, gap: DESK ? 8 : 12, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: DESK ? 0 : undefined, ...slide.boxStyle }}>
+        <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ display: "flex", flexDirection: "column", justifyContent: DESK ? "space-between" : undefined, gap: DESK ? (compact ? 6 : 8) : 12, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: DESK ? 0 : undefined, ...slide.boxStyle }}>
         {rows.map((s) => {
           const col = effColor(s.eff);
           const pct = s.eff === null ? 0 : (s.eff / max) * 100;
-          return DESK ? (
+          return DESK && compact ? (
+            <div key={s.band} style={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 2, flex: "1 1 0", minHeight: 0, minWidth: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minHeight: 24, minWidth: 0 }}>
+                <div style={{ flex: 1, minWidth: 0, height: "100%", maxHeight: 36, borderRadius: 8, background: theme.bg.subtle, position: "relative", overflow: "hidden" }}>
+                  {s.eff !== null && <div style={{ width: `${pct}%`, height: "100%", background: col.bg, borderRadius: 8 }} />}
+                  <span style={{ position: "absolute", left: 10, top: 0, bottom: 0, display: "flex", alignItems: "center", fontSize: 13, fontWeight: 700, color: s.eff === null ? theme.text.secondary : col.ink, pointerEvents: "none", whiteSpace: "nowrap" }}>{`${s.band.replace("-", "–")} km/h`}</span>
+                </div>
+                <span style={{ flex: "none", fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{s.eff === null ? "–" : s.eff}</span>
+              </div>
+              <span style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{`${s.km}% km · ${s.time}% min`}</span>
+            </div>
+          ) : DESK ? (
             <div key={s.band} style={{ display: "flex", alignItems: "center", gap: 10, flex: "1 1 0", minHeight: 28, minWidth: 0 }}>
               <div style={{ flex: 1, minWidth: 0, height: "100%", maxHeight: 40, borderRadius: 8, background: theme.bg.subtle, position: "relative", overflow: "hidden" }}>
                 {s.eff !== null && <div style={{ width: `${pct}%`, height: "100%", background: col.bg, borderRadius: 8 }} />}
@@ -1861,7 +1881,13 @@ function SpeedBands() {
   if (DESK) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, height: "100%", minHeight: 0, overflow: "hidden" }}>
-        <HeadRow title="Efficiency by speed">{pills}</HeadRow>
+        {shared ? (
+          <HeadRow title="Efficiency by speed">
+            <span style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>kWh/100 km</span>
+          </HeadRow>
+        ) : (
+          <HeadRow title="Efficiency by speed">{pills}</HeadRow>
+        )}
         {body}
       </div>
     );
@@ -2730,6 +2756,32 @@ function HarshPanel({ range }: { range: ChartRange }) {
   );
 }
 
+function Screen2() {
+  const theme = useGrokTheme();
+  const range = useChartRange();
+  const { rng, setRng, shift, cap, go } = range;
+  const framed = { display: "flex", flexDirection: "column" as const, minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: "var(--rk-box, 14px) calc(var(--rk-box, 14px) + 4px)", boxSizing: "border-box" as const };
+  const gap = "var(--rk-gap, 16px)";
+  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
+  return (
+    <DeskWin>
+      <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap }}>
+        <div style={{ ...framed, gap: 8 }}>
+          <HeadRow title="Driving Heatmap">{pills}</HeadRow>
+          <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", gap, alignItems: "stretch" }}>
+            <div style={{ flex: "3 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+              <DriveHeatmap range={range} />
+            </div>
+            <div style={{ flex: "2 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+              <SpeedBands range={range} compact />
+            </div>
+          </div>
+        </div>
+        <div style={framed}><Section fill heading="Daily distance"><DistanceCalendar stack /></Section></div>
+      </div>
+    </DeskWin>
+  );
+}
 function Screen1() {
   const theme = useGrokTheme();
   const range = useChartRange();
@@ -2822,16 +2874,7 @@ export default function Dashboard() {
     <Page title="Rocky · L03 Dashboard" width="full">
       <div className="rkd" style={{ width: "100%", minWidth: 0 }}>
         <Screen1 />
-        <DeskWin>
-          {/* screen 2 = as live on main (3d449e4) */}
-          <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap }}>
-            <div style={framed}><Section fill><DriveHeatmap /></Section></div>
-            <div style={{ minWidth: 0, minHeight: 0, display: "grid", gridTemplateRows: "minmax(0, 1fr) minmax(0, 1fr)", gap }}>
-              <div style={framed}>{fill("Daily distance", <DistanceCalendar />)}</div>
-              <div style={framed}><Section fill><SpeedBands /></Section></div>
-            </div>
-          </div>
-        </DeskWin>
+        <Screen2 />
         <DeskWin>
           <div style={{ ...cols("minmax(0, 2fr) minmax(0, 3fr)"), gridTemplateRows: "minmax(0, 4fr) minmax(0, 3fr)", gridTemplateAreas: '"t c" "t s"' }}>
             <div style={{ ...framed, gridArea: "t" }}>{fill("Tyre pressure", <TyrePanel />)}</div>
