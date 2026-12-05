@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-05
+- [grok] Window 2: Efficiency / Distance / Duration chips sit in the shared strip (green / blue / orange, distinct from Week / Month / Max). Efficiency bars line up with heatmap days; better/avg/higher legend fills the gap. Daily distance: November title matches the other titles in blue; no purple weekends; km ramp 0 → 120+ (darker = more). Phone calendar drops purple weekends.
 - [grok] Window 2 left card: shared period + Week/Month/Max on one strip; heatmap and Efficiency by speed equal columns with a vertical rule and titles on the same row. Phone unchanged.
 - [grok] Window 2: heatmap and Efficiency by speed share one Week/Month/Max, side by side on the left 60%; Daily distance is the right 40% with months stacked. Phone unchanged.
 - [grok] Window 1 chips sit above the tiles with a gap; tile numbers and WoW follow the paged Week/Month window. Daily distance: purple weekends, blue km bins. Heatmap and Efficiency by speed: Week/Month/Max with ‹ › and slide (heatmap Month/Max are day cells). Phone: calendar colours and heatmap/efficiency chips.
