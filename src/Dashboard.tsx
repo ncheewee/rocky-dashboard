@@ -1114,7 +1114,7 @@ function KmLegend() {
   );
 }
 
-function DistanceCalendar({ stack = false, heroFirst = false }: { stack?: boolean; heroFirst?: boolean } = {}) {
+function DistanceCalendar({ stack = false }: { stack?: boolean } = {}) {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
   const BINS = dark ? BINS_D : BINS_L;
@@ -1138,16 +1138,16 @@ function DistanceCalendar({ stack = false, heroFirst = false }: { stack?: boolea
   const lastM = pair[pair.length - 1];
   if (pair.length < 2 && lastM) pair.push(lastM.m === 12 ? { y: lastM.y + 1, m: 1 } : { y: lastM.y, m: lastM.m + 1 });
   const shown = wide ? pair.slice(-2) : [...months].reverse();
+  const box = DESK ? "var(--rk-box, 14px)" : 14;
   return (
-    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: 0 }}>
-      <div style={sideBySide ? { display: "grid", gridTemplateColumns: DESK ? "repeat(2, minmax(0, 1fr))" : "repeat(2, minmax(0, 520px))", gap: DESK ? 20 : 48, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 } : { display: "flex", flexDirection: "column", gap: DESK ? 12 : 24, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 }}>
-        {shown.map(({ y, m }, mi) => {
+    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? box : 14, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: 0, flex: DESK ? 1 : undefined }}>
+      <div style={sideBySide ? { display: "grid", gridTemplateColumns: DESK ? "repeat(2, minmax(0, 1fr))" : "repeat(2, minmax(0, 520px))", gap: DESK ? 20 : 48, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 } : { display: "flex", flexDirection: "column", gap: DESK ? box : 24, minWidth: 0, flex: DESK ? 1 : undefined, minHeight: 0 }}>
+        {shown.map(({ y, m }) => {
           const offset = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;
           const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
-          const hero = DESK && heroFirst && mi === 0;
           return (
-            <div key={`${y}-${m}`} style={{ minWidth: 0, width: "100%", maxWidth: sideBySide ? undefined : (DESK ? undefined : 560), height: DESK && !stack ? "100%" : undefined, minHeight: 0, display: DESK ? "flex" : undefined, flexDirection: DESK ? "column" : undefined, overflow: DESK ? "hidden" : undefined, flex: DESK ? 1 : undefined }}>
-              <div style={hero ? { margin: 0, marginBottom: 4, flex: "none", fontSize: "var(--rk-h, 24px)", lineHeight: "var(--rk-hlh, 30px)", letterSpacing: "-0.25px", fontWeight: 600, color: "#2F80ED" } : { fontSize: DESK ? 14 : 15, fontWeight: 600, color: theme.text.primary, marginBottom: DESK ? 4 : 8, flex: "none" }}>{`${names[m - 1]} ${y}`}</div>
+            <div key={`${y}-${m}`} style={{ minWidth: 0, width: "100%", maxWidth: sideBySide ? undefined : (DESK ? undefined : 560), height: DESK && !stack ? "100%" : undefined, minHeight: 0, display: DESK ? "flex" : undefined, flexDirection: DESK ? "column" : undefined, overflow: DESK ? "hidden" : undefined, flex: DESK ? "1 1 0" : undefined }}>
+              <div style={{ fontSize: DESK ? 14 : 15, fontWeight: 600, color: theme.text.primary, marginBottom: DESK ? 6 : 8, flex: "none" }}>{`${names[m - 1]} ${y}`}</div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gridTemplateRows: DESK ? "auto repeat(6, minmax(0, 1fr))" : undefined, gap: DESK ? 3 : 4, flex: DESK ? 1 : undefined, minHeight: 0 }}>
                 {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
                   <div key={`h${i}`} style={{ fontSize: 13, color: theme.text.tertiary, fontWeight: 400, textAlign: "center", paddingBottom: DESK ? 0 : 2 }}>{d}</div>
@@ -1666,7 +1666,8 @@ function DriveHeatmap({ range, mode: modeIn, onMode }: { range?: ChartRange; mod
     return mode === "km" ? ds.reduce((a, r) => a + r[3], 0).toFixed(0) : `${ds.reduce((a, r) => a + r[4], 0)}`;
   };
   const sep = (x: number) => <div style={{ height: 2, borderRadius: 1, background: theme.bg.base, opacity: 0.7, margin: "3px 0", marginRight: x, flex: "none" }} />;
-  const heatPills = <Pills<"eff" | "km" | "min"> options={MODE_OPTS} value={mode} onChange={(m: "eff" | "km" | "min") => setMode(m)} tight={DESK} tones={MODE_TONES} />;
+  const modeOpts = DESK && NARROW ? [{ value: "eff" as const, label: "Eff" }, { value: "km" as const, label: "Dist" }, { value: "min" as const, label: "Time" }] : MODE_OPTS;
+  const heatPills = <Pills<"eff" | "km" | "min"> options={modeOpts} value={mode} onChange={(m: "eff" | "km" | "min") => setMode(m)} tight={DESK} tones={MODE_TONES} />;
   const rngPills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={rng === "week" ? go : rngSlide.commit} />;
   const periodLabel = rng === "week"
     ? weekLabel(shown)
@@ -1807,7 +1808,7 @@ function DriveHeatmap({ range, mode: modeIn, onMode }: { range?: ChartRange; mod
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, maxWidth: DESK ? "none" : 760, height: DESK ? "100%" : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined, position: "relative" }}>
       {DESK ? (
-        shared ? null : (
+        shared ? <div style={{ flex: "none" }}>{heatPills}</div> : (
           <HeadRow title="Driving Heatmap">
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>{heatPills}{rngPills}</div>
           </HeadRow>
@@ -2805,8 +2806,6 @@ function Screen2() {
   const gap = "var(--rk-gap, 16px)";
   const strip = { display: "flex", alignItems: "center", gap: 10, flex: "none" as const, minWidth: 0, minHeight: 36, paddingBottom: 8, borderBottom: `1px solid ${theme.border.default}` };
   const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
-  const modeOpts = NARROW ? [{ value: "eff" as const, label: "Eff" }, { value: "km" as const, label: "Dist" }, { value: "min" as const, label: "Time" }] : MODE_OPTS;
-  const modePills = <Pills<"eff" | "km" | "min"> options={modeOpts} value={mode} onChange={setMode} tight tones={MODE_TONES} />;
   const unit = <span style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>kWh/100 km</span>;
   const padL = { minWidth: 0, minHeight: 0, paddingRight: 12 };
   const padR = { minWidth: 0, minHeight: 0, paddingLeft: 12 };
@@ -2816,8 +2815,7 @@ function Screen2() {
         <div style={{ ...framed, gap: 8 }}>
           <div style={strip}>
             <span style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{periodCaption(rng, from, to)}</span>
-            <div style={{ flex: 1, display: "flex", justifyContent: "center", minWidth: 0 }}>{modePills}</div>
-            <div style={{ display: "flex", minWidth: 0 }}>{pills}</div>
+            <div style={{ marginLeft: "auto", display: "flex", minWidth: 0 }}>{pills}</div>
           </div>
           <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 1px minmax(0, 1fr)", gridTemplateRows: "auto minmax(0, 1fr)", columnGap: 0, rowGap: 8 }}>
             <div style={{ ...padL, gridColumn: 1, gridRow: 1 }}><HeadRow title="Driving Heatmap" /></div>
@@ -2827,12 +2825,9 @@ function Screen2() {
             <div style={{ ...padR, gridColumn: 3, gridRow: 2, display: "flex", flexDirection: "column" }}><SpeedBands range={range} compact /></div>
           </div>
         </div>
-        <div style={{ ...framed, gap: 8 }}>
-          <div style={strip}>
-            <span style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>Daily distance</span>
-            <div style={{ marginLeft: "auto", display: "flex", minWidth: 0 }}><KmLegend /></div>
-          </div>
-          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}><DistanceCalendar stack heroFirst /></div>
+        <div style={{ ...framed, gap: "var(--rk-box, 14px)" }}>
+          <HeadRow title="Daily distance"><KmLegend /></HeadRow>
+          <DistanceCalendar stack />
         </div>
       </div>
     </DeskWin>
