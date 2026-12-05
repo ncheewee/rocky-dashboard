@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-05
+- [grok] Window 1 chips sit above the tiles with a gap; tile numbers and WoW follow the paged Week/Month window. Daily distance: purple weekends, blue km bins. Heatmap and Efficiency by speed: Week/Month/Max with ‹ › and slide (heatmap Month/Max are day cells). Phone: calendar colours and heatmap/efficiency chips.
 - [grok] v2 desktop Window 1: four stacked charts (Distance & Energy, Charging spend, Charge & Discharge, harsh-only driving style) on the left 65%; 2×4 tiles on the right; one Week/Month/Max top-right with period-on-period deltas. Window 3: battery health in the driving-style slot. Phone unchanged. v1 freeze: tag `v1` + `docs/v1/` screenshots.
 - [grok] Month weekends: purple type on dark, no tiles. Charge & Discharge Week/Max axis matches Charging spend. Phone unchanged.
 
