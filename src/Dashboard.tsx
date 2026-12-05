@@ -367,7 +367,7 @@ function MonthAxis({ from, to, L, pw, T, ph }: { from: string; to: string; L: nu
   const theme = useGrokTheme();
   const weInk = isDarkTheme(theme) ? "#C9A7F5" : "#6C3FA0";
   const { days, n, bw, cx } = dayBand(from, to, L, pw);
-  const every = bw < 14 ? Math.max(1, Math.ceil(14 / bw)) : 1;
+  const every = bw < 20 ? Math.max(1, Math.ceil(20 / bw)) : 1;
   const monthLabel = MN3[Number(from.slice(5, 7)) - 1] ?? "";
   return (
     <>
@@ -397,6 +397,8 @@ function useChartRange() {
   const go = useCallback((dir: -1 | 1) => setShift((x) => Math.min(maxShift(rng), Math.max(0, x - dir))), [rng]);
   return { rng, setRng, shift: s, cap, from, to, go, pageable: rng !== "max" };
 }
+type ChartRange = ReturnType<typeof useChartRange>;
+const STACK_L = 48, STACK_R = 46;
 const SLIDE_MS = 250;
 function useChartSlide(enabled: boolean, go: (dir: -1 | 1) => void, canLeft: boolean, canRight: boolean, box: { current: HTMLDivElement | null }) {
   const [dx, setDx] = useState(0);
@@ -688,30 +690,32 @@ function Spark({ pts, color }: { pts: { v: number | null; partial: boolean }[]; 
   );
 }
 
-function Tiles() {
+function Tiles({ rng: rngIn, stacked = false }: { rng?: Rng; stacked?: boolean } = {}) {
   const theme = useGrokTheme();
   const { ref, w } = useWidth();
-  const [rng, setRng] = useState<Rng>("week");
-  const cols = DESK ? 4 : w > 0 && w < 600 ? 2 : 4;
+  const [own, setOwn] = useState<Rng>("week");
+  const rng = rngIn ?? own;
+  const cols = stacked ? 2 : DESK ? 4 : w > 0 && w < 600 ? 2 : 4;
   const spark = DESK && !SHORT;
+  const big = stacked && !NARROW;
   const [tip, setTip] = useState<number | null>(null);
   const tiles: TileV[] = DESK ? periodTiles(rng) : (LAST_WK ? weekTiles() : allTiles());
   const grid = (
-      <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: DESK ? 10 : 12, flex: DESK ? 1 : undefined, minWidth: 0 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: stacked ? "repeat(4, minmax(0, 1fr))" : undefined, gap: DESK ? 10 : 12, flex: DESK ? 1 : undefined, minWidth: 0, minHeight: stacked ? 0 : undefined }}>
         {tiles.map((t, i) => DESK ? (
-          <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: SHORT ? "8px 10px 8px" : "10px 12px 10px", display: "flex", flexDirection: "column", gap: 4, minWidth: 0, boxSizing: "border-box" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "nowrap" }}>
-              <div style={{ width: 24, height: 24, borderRadius: 7, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+          <div key={t.label} onPointerEnter={() => setTip(i)} onPointerLeave={() => setTip(null)} style={{ position: "relative", background: t.color + "14", border: `2px solid ${t.color}`, borderRadius: 12, padding: stacked ? (NARROW ? "8px 10px 8px" : "12px 14px 10px") : SHORT ? "8px 10px 8px" : "10px 12px 10px", display: "flex", flexDirection: "column", gap: stacked ? 6 : 4, minWidth: 0, minHeight: 0, overflow: "hidden", boxSizing: "border-box" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: stacked ? "wrap" : "nowrap" }}>
+              <div style={{ width: big ? 28 : 24, height: big ? 28 : 24, borderRadius: 7, background: t.color, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                 <Icon name={t.icon} />
               </div>
-              <span style={{ fontSize: 22, fontWeight: 700, lineHeight: "26px", color: theme.text.primary, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>{t.value}</span>
-              {t.unit && <span style={{ fontSize: 13, fontWeight: 600, color: theme.text.secondary, whiteSpace: "nowrap" }}>{t.unit}</span>}
+              <span style={{ fontSize: big ? 32 : 22, fontWeight: 700, lineHeight: big ? "36px" : "26px", color: theme.text.primary, letterSpacing: "-0.01em", whiteSpace: "nowrap" }}>{t.value}</span>
+              {t.unit && <span style={{ fontSize: stacked ? 14 : 13, fontWeight: 600, color: theme.text.secondary, whiteSpace: "nowrap" }}>{t.unit}</span>}
               <span style={{ flexShrink: 0 }}><Delta d={t.delta} /></span>
             </div>
             <span style={{ fontSize: 13, color: theme.text.tertiary, lineHeight: "16px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}><span style={{ fontWeight: 600, color: theme.text.secondary }}>{t.label}</span>{` · ${t.note}`}</span>
-            {spark && t.spark && <Spark pts={t.spark} color={t.color} />}
+            {spark && t.spark && <div style={{ marginTop: "auto" }}><Spark pts={t.spark} color={t.color} /></div>}
             {tip === i && (
-              <div role="tooltip" style={{ position: "absolute", top: "100%", [i % 4 >= 2 ? "right" : "left"]: 0, marginTop: 6, zIndex: 9, minWidth: "100%", background: theme.bg.elevated, color: theme.text.primary, border: `1px solid ${theme.border.default}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: "18px", whiteSpace: "nowrap", boxShadow: isDarkTheme(theme) ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(20,20,20,0.16)" }}>
+              <div role="tooltip" style={{ position: "absolute", top: "100%", [(stacked ? i % 2 === 1 : i % 4 >= 2) ? "right" : "left"]: 0, marginTop: 6, zIndex: 9, minWidth: "100%", background: theme.bg.elevated, color: theme.text.primary, border: `1px solid ${theme.border.default}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, lineHeight: "18px", whiteSpace: "nowrap", boxShadow: isDarkTheme(theme) ? "0 8px 24px rgba(0,0,0,0.55)" : "0 8px 24px rgba(20,20,20,0.16)" }}>
                 {(t.detail ?? tileDetail(t)).filter(Boolean).map((ln, k) => (
                   <div key={k} style={{ fontWeight: k === 0 ? 700 : 400, color: k === 0 ? theme.text.primary : theme.text.secondary }}>{ln}</div>
                 ))}
@@ -738,14 +742,16 @@ function Tiles() {
       </div>
   );
   return (
-    <div ref={ref} style={{ minWidth: 0, flexShrink: DESK ? 0 : undefined }}>
+    <div ref={ref} style={{ minWidth: 0, flexShrink: DESK ? 0 : undefined, ...(stacked ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : {}) }}>
       {DESK ? (
+        stacked ? grid : (
         <div style={{ display: "flex", alignItems: "stretch", gap: 12, minWidth: 0 }}>
           {grid}
           <div style={{ flex: "none", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-            <Pills<Rng> options={RNG_OPTS} value={rng} onChange={setRng} column />
+            <Pills<Rng> options={RNG_OPTS} value={rng} onChange={setOwn} column />
           </div>
         </div>
+        )
       ) : (
         <>
           {grid}
@@ -1144,12 +1150,12 @@ function socSlice(from: string, to: string) {
   const i0 = Math.max(0, SOC_ALL.findIndex((p) => p.m >= off) - 1);
   return { days, pts: SOC_ALL.slice(i0).filter((p) => p.m <= end).map((p) => ({ ...p, m: Math.max(0, p.m - off) })) };
 }
-function SocPlot({ from, to, w, H, rng }: { from: string; to: string; w: number; H: number; rng: Rng }) {
+function SocPlot({ from, to, w, H, rng, stacked = false }: { from: string; to: string; w: number; H: number; rng: Rng; stacked?: boolean }) {
   const theme = useGrokTheme();
   const { days: sDays, pts: sPts } = socSlice(from, to);
   const month = rng === "month";
   const narrow = w < 560;
-  const L = 46, R = 10, T = DESK ? 8 : 12, B = month ? MONTH_AXIS_B : 30;
+  const L = stacked ? STACK_L : 46, R = stacked ? STACK_R : 10, T = DESK ? 8 : 12, B = stacked ? 8 : month ? MONTH_AXIS_B : 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B;
   const span = sDays * 1440;
   const x = (m: number) => L + (m / span) * pw;
@@ -1159,7 +1165,7 @@ function SocPlot({ from, to, w, H, rng }: { from: string; to: string; w: number;
   const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
   return (
     <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Battery charge over time">
-      {month && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
+      {month && !stacked && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
       {(DESK ? [0, 50, 100] : [0, 25, 50, 75, 100]).map((v) => (
         <g key={v}>
           <line x1={L} x2={w - R} y1={y(v)} y2={y(v)} stroke={theme.border.subtle} />
@@ -1175,7 +1181,7 @@ function SocPlot({ from, to, w, H, rng }: { from: string; to: string; w: number;
           <line key={`s${i}`} x1={x(a.m)} y1={y(a.v)} x2={x(b.m)} y2={y(b.v)} stroke={STATE_COLORS[asleep ? "p" : b.st] ?? "#9AA3AD"} strokeOpacity={asleep ? 0.45 : 1} strokeWidth={asleep ? 1.5 : 3} strokeDasharray={asleep ? "2 5" : undefined} strokeLinecap={asleep ? "butt" : "round"} />
         );
       })}
-      {!month && slots.map((date, i) => (
+      {!month && !stacked && slots.map((date, i) => (
         (i === 0 || (slots.length - 1 - i) % every === 0) ? (
           <text key={date} x={L + (i + 0.5) * bw} y={T + ph + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{axisLabel(date, i, rng, narrow)}</text>
         ) : null
@@ -1183,8 +1189,9 @@ function SocPlot({ from, to, w, H, rng }: { from: string; to: string; w: number;
     </svg>
   );
 }
-function SocChart() {
-  const { rng, setRng, shift, cap, from: sFrom, to: sTo, go, pageable } = useChartRange();
+function SocChart({ range, stacked = false }: { range?: ChartRange; stacked?: boolean } = {}) {
+  const own = useChartRange();
+  const { rng, setRng, shift, cap, from: sFrom, to: sTo, go, pageable } = range ?? own;
   const { ref, w, h } = useWidth();
   const slide = useChartSlide(pageable, go, shift < cap, shift > 0, ref);
   const rngPills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={slide.commit} />;
@@ -1199,13 +1206,15 @@ function SocChart() {
   const older = shift < cap ? shiftDates(rng, shift + 1) : null;
   const newer = shift > 0 ? shiftDates(rng, shift - 1) : null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? (stacked ? 4 : 8) : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
         <HeadRow title="Charge & Discharge">
+          {stacked ? <ChartLegend items={socLegend} cols={4} align="end" /> : (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
             {rngPills}
             <ChartLegend items={socLegend} cols={4} align="end" />
           </div>
+          )}
         </HeadRow>
       ) : (
       <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>
@@ -1216,7 +1225,7 @@ function SocChart() {
       <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { height: H, minHeight: H }), ...slide.boxStyle }}>
         {w > 0 && (!DESK || h > 0) && (
           <SlideTrack pageable={pageable} slide={slide} older={older} current={[sFrom, sTo]} newer={newer}>
-            {(f, t) => <SocPlot from={f} to={t} w={w} H={H} rng={rng} />}
+            {(f, t) => <SocPlot from={f} to={t} w={w} H={H} rng={rng} stacked={stacked} />}
           </SlideTrack>
         )}
       </div>
@@ -1942,6 +1951,12 @@ const HARSH_COLORS = ["", "#F2994A", "#E0453A"];
 const styleT = (): [number, number, number, number, number, string][] => STYLE_TRIPS.map((t, i) => [t[0], t[1], t[2], t[3], STYLE_PEAK[i]?.[0] ?? 0, STYLE_PEAK[i]?.[1] ?? "01-01 00:00"]);
 const STYLE_T = styleT();
 const tripR = (km: number) => 3.5 + Math.min(1, Math.max(0, (km - 2) / 33)) * 3;
+function peakIso(s: string): string {
+  return `${TODAY.slice(0, 4)}-${s.slice(0, 2)}-${s.slice(3, 5)}`;
+}
+function peakUtc(s: string): number {
+  return utc(peakIso(s)) + (Number(s.slice(6, 8)) * 60 + Number(s.slice(9, 11))) * 60000;
+}
 
 function MetricTiles({ items, cols }: { items: { label: string; value: string; note?: string; color: string; delta?: TileV["delta"] }[]; cols?: number }) {
   const theme = useGrokTheme();
@@ -2302,7 +2317,7 @@ function comboRows(from: string, to: string, rng: Rng, pw: number, narrow: boole
     return { date, label: axisLabel(date, i, rng, narrow), km, used, eff: used != null && (km ?? 0) >= 1 ? Math.round((used / (km as number)) * 1000) / 10 : null };
   });
 }
-function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: string; rng: Rng; w: number; H: number; live: boolean; dragOn: { current: boolean } }) {
+function ComboPlot({ from, to, rng, w, H, live, dragOn, stacked = false }: { from: string; to: string; rng: Rng; w: number; H: number; live: boolean; dragOn: { current: boolean }; stacked?: boolean }) {
   const theme = useGrokTheme();
   const c = theme.dataviz.categorical;
   const dark = isDarkTheme(theme);
@@ -2310,7 +2325,7 @@ function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: st
   const [tip, setTip] = useState<{ x: number; y: number; lines: string[] } | null>(null);
   const narrow = w < 560;
   const month = rng === "month";
-  const L = 44, R = 46, T = DESK ? 10 : 16, B = month ? MONTH_AXIS_B : 30;
+  const L = stacked ? STACK_L : 44, R = stacked ? STACK_R : 46, T = DESK ? (stacked ? 6 : 10) : 16, B = stacked ? 8 : month ? MONTH_AXIS_B : 30;
   const pw = Math.max(10, w - L - R);
   const rows = comboRows(from, to, rng, pw, narrow);
   const weekly = rng === "max" && rows.some((r) => r.partial) && eachDate(from, to).length > 0 && pw / Math.max(1, eachDate(from, to).length) < 16;
@@ -2346,18 +2361,18 @@ function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: st
   return (
     <>
       <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Distance, energy used and efficiency per day" onPointerMove={onMove} onPointerLeave={() => setTip(null)}>
-        {month && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
+        {month && !stacked && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
         {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
           <g key={`k${f}`}>
             <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
-            <text x={L - 8} y={base - f * ph + (f === 0 && month ? -3 : 5)} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
+            <text x={L - 8} y={base - f * ph + (f === 0 && month && !stacked ? -3 : 5)} textAnchor="end" fontSize={FS} fill={c[0]}>{Math.round(kmMax * f)}</text>
           </g>
         ))}
         {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => {
           const v = eMin + (eMax - eMin) * f;
           return (
             <g key={`e${f}`}>
-              <text x={w - R + 8} y={ye(v) + (f === 0 && month ? -3 : 5)} textAnchor="start" fontSize={FS} fill={effC}>{fmt1(v)}</text>
+              <text x={w - R + 8} y={ye(v) + (f === 0 && month && !stacked ? -3 : 5)} textAnchor="start" fontSize={FS} fill={effC}>{fmt1(v)}</text>
             </g>
           );
         })}
@@ -2367,7 +2382,7 @@ function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: st
             <g key={`${r.date}-${i}`} opacity={r.partial ? 0.35 : 1}>
               {r.km != null && r.km > 0 && <rect x={kx} y={yk(r.km)} width={barW} height={base - yk(r.km)} rx={3} fill={c[0]} />}
               {r.used != null && r.used > 0 && <rect x={ux} y={yu(r.used)} width={barW} height={base - yu(r.used)} rx={3} fill={c[1]} />}
-              {!month && (i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+              {!month && !stacked && (i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
             </g>
           );
         })}
@@ -2382,16 +2397,17 @@ function ComboPlot({ from, to, rng, w, H, live, dragOn }: { from: string; to: st
     </>
   );
 }
-function ComboPanel() {
+function ComboPanel({ range, stacked = false }: { range?: ChartRange; stacked?: boolean } = {}) {
   const theme = useGrokTheme();
   const c = theme.dataviz.categorical;
   const dark = isDarkTheme(theme);
   const effC = dark ? "#4FD1DC" : "#007C89";
-  const { rng, setRng, shift, cap, from, to, go, pageable } = useChartRange();
+  const own = useChartRange();
+  const { rng, setRng, shift, cap, from, to, go, pageable } = range ?? own;
   const { ref, w, h } = useWidth();
   const slide = useChartSlide(pageable, go, shift < cap, shift > 0, ref);
   const narrow = w < 560;
-  const L = 44, R = 46;
+  const L = stacked ? STACK_L : 44, R = stacked ? STACK_R : 46;
   const pw = Math.max(10, w - L - R);
   const rows = comboRows(from, to, rng, pw, narrow);
   const H = DESK ? Math.max(1, h) : narrow ? 300 : 340;
@@ -2405,10 +2421,10 @@ function ComboPanel() {
   const older = shift < cap ? shiftDates(rng, shift + 1) : null;
   const newer = shift > 0 ? shiftDates(rng, shift - 1) : null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? (stacked ? 4 : 8) : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
         <HeadRow title="Distance & Energy">
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>{pills}<ChartLegend items={legend} /></div>
+          {stacked ? <ChartLegend items={legend} align="end" /> : <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>{pills}<ChartLegend items={legend} /></div>}
         </HeadRow>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}<ChartLegend items={legend} /></div>
@@ -2416,7 +2432,7 @@ function ComboPanel() {
       <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { height: H, minHeight: H }), ...slide.boxStyle }}>
         {w > 0 && (!DESK || h > 0) && (
           <SlideTrack pageable={pageable} slide={slide} older={older} current={[from, to]} newer={newer}>
-            {(f, t, live) => <ComboPlot from={f} to={t} rng={rng} w={w} H={H} live={live} dragOn={slide.dragOn} />}
+            {(f, t, live) => <ComboPlot from={f} to={t} rng={rng} w={w} H={H} live={live} dragOn={slide.dragOn} stacked={stacked} />}
           </SlideTrack>
         )}
       </div>
@@ -2425,7 +2441,7 @@ function ComboPanel() {
 }
 
 // Charging spend: actual S$ charged (receipt amounts) on the day the charge started; days without a charge stay on the axis at zero
-function SpendPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng; w: number; H: number }) {
+function SpendPlot({ from, to, rng, w, H, stacked = false }: { from: string; to: string; rng: Rng; w: number; H: number; stacked?: boolean }) {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
   const costC = dark ? "#FFB066" : "#C25E00";
@@ -2436,7 +2452,7 @@ function SpendPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng
     return { date, label: axisLabel(date, i, rng, narrow), v: d ? d.cost + d.costEst : 0, est: (d?.costEst ?? 0) > 0 };
   });
   const month = rng === "month";
-  const L = 52, R = 12, T = 24, B = month ? MONTH_AXIS_B : 30;
+  const L = stacked ? STACK_L : 52, R = stacked ? STACK_R : 12, T = stacked ? 10 : 24, B = stacked ? 8 : month ? MONTH_AXIS_B : 30;
   const pw = Math.max(10, w - L - R), ph = H - T - B, base = T + ph;
   const yMax = niceCeil(Math.max(10, ...rows.map((r) => r.v)) * 1.15);
   const bw = pw / Math.max(1, rows.length);
@@ -2446,11 +2462,11 @@ function SpendPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng
   const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / bw));
   return (
     <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Charging spend per day">
-      {month && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
+      {month && !stacked && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
       {(H < 180 ? [0, 1] : [0, 0.5, 1]).map((f) => (
         <g key={f}>
           <line x1={L} x2={w - R} y1={base - f * ph} y2={base - f * ph} stroke={theme.border.subtle} />
-          <text x={L - 8} y={base - f * ph + (f === 0 && month ? -3 : 5)} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(yMax * f)}`}</text>
+          <text x={L - 8} y={base - f * ph + (f === 0 && month && !stacked ? -3 : 5)} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{`S$${Math.round(yMax * f)}`}</text>
         </g>
       ))}
       {rows.map((r, i) => (
@@ -2459,17 +2475,18 @@ function SpendPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng
             ? <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC + "33"} stroke={costC} strokeWidth={1.5} strokeDasharray="4 3" />
             : <rect x={cx(i) - barW / 2} y={y(r.v)} width={barW} height={base - y(r.v)} rx={3} fill={costC} />)}
           {r.v > 0 && <text x={cx(i)} y={y(r.v) - 6} textAnchor="middle" fontSize={13} fontWeight={700} fill={costC}>{`${r.est ? "≈" : ""}S$${r.v.toFixed(2)}`}</text>}
-          {!month && (i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
+          {!month && !stacked && (i === 0 || (rows.length - 1 - i) % every === 0) && <text x={cx(i)} y={base + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{r.label}</text>}
         </g>
       ))}
     </svg>
   );
 }
-function SpendChart() {
+function SpendChart({ range, stacked = false }: { range?: ChartRange; stacked?: boolean } = {}) {
   const theme = useGrokTheme();
   const dark = isDarkTheme(theme);
   const costC = dark ? "#FFB066" : "#C25E00";
-  const { rng, setRng, shift, cap, from, to, go, pageable } = useChartRange();
+  const own = useChartRange();
+  const { rng, setRng, shift, cap, from, to, go, pageable } = range ?? own;
   const { ref, w, h } = useWidth();
   const slide = useChartSlide(pageable, go, shift < cap, shift > 0, ref);
   const narrow = w < 560;
@@ -2479,19 +2496,20 @@ function SpendChart() {
   const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={slide.commit} />;
   const older = shift < cap ? shiftDates(rng, shift + 1) : null;
   const newer = shift > 0 ? shiftDates(rng, shift - 1) : null;
+  const pendingLeg = pending ? <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} /> : null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: DESK ? (stacked ? 4 : 8) : 12, minWidth: 0, height: DESK ? "100%" : undefined, minHeight: DESK ? 0 : undefined }}>
       {DESK ? (
         <HeadRow title="Charging spend">
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>{pills}{pending && <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} />}</div>
+          {stacked ? pendingLeg : <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>{pills}{pendingLeg}</div>}
         </HeadRow>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}{pending && <ChartLegend items={[{ kind: "box", color: costC, label: "pending receipt" }]} />}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12, flex: "none" }}>{pills}{pendingLeg}</div>
       )}
       <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, ...(DESK ? { flex: 1, minHeight: 0 } : { height: H, minHeight: H }), ...slide.boxStyle }}>
         {w > 0 && (!DESK || h > 0) && (
           <SlideTrack pageable={pageable} slide={slide} older={older} current={[from, to]} newer={newer}>
-            {(f, t) => <SpendPlot from={f} to={t} rng={rng} w={w} H={H} />}
+            {(f, t) => <SpendPlot from={f} to={t} rng={rng} w={w} H={H} stacked={stacked} />}
           </SlideTrack>
         )}
       </div>
@@ -2499,13 +2517,119 @@ function SpendChart() {
   );
 }
 
+function HarshPlot({ from, to, rng, w, H }: { from: string; to: string; rng: Rng; w: number; H: number }) {
+  const theme = useGrokTheme();
+  const month = rng === "month";
+  const narrow = w < 560;
+  const L = STACK_L, R = STACK_R, T = 8, B = month ? MONTH_AXIS_B : 30;
+  const pw = Math.max(10, w - L - R), ph = H - T - B;
+  const band = dayBand(from, to, L, pw);
+  const pts = STYLE_T.filter((t) => t[3] > 0 && peakIso(t[5]) >= from && peakIso(t[5]) <= to);
+  const yMax = niceCeil(Math.max(1.6, ...pts.map((t) => t[1])) * 1.08);
+  const y = (v: number) => T + ph - (v / yMax) * ph;
+  const every = Math.max(1, Math.ceil((narrow ? 26 : 40) / band.bw));
+  const [tip, setTip] = useState<number | null>(null);
+  const hv = tip != null ? pts[tip] : undefined;
+  return (
+    <>
+      <svg width={w} height={H} style={{ display: "block" }} role="img" aria-label="Harsh events by trip" onPointerLeave={() => setTip(null)}>
+        {month && <MonthAxis from={from} to={to} L={L} pw={pw} T={T} ph={ph} />}
+        {(H < 140 ? [0, 1] : [0, 0.5, 1]).map((f) => (
+          <g key={f}>
+            <line x1={L} x2={w - R} y1={T + ph - f * ph} y2={T + ph - f * ph} stroke={theme.border.subtle} />
+            <text x={L - 8} y={T + ph - f * ph + (f === 0 && month ? -3 : 5)} textAnchor="end" fontSize={FS} fill={theme.text.tertiary}>{fmt1(yMax * f)}</text>
+          </g>
+        ))}
+        {pts.map((t, i) => {
+          const cx = band.xTime(peakUtc(t[5])), cy = y(t[1]), r = tripR(t[2]), col = HARSH_COLORS[Math.min(2, t[3])] ?? "#E0453A";
+          return (
+            <g key={`${t[5]}-${i}`} onPointerEnter={() => setTip(i)} style={{ cursor: "pointer" }}>
+              {tip === i && <circle cx={cx} cy={cy} r={r + 6} fill={col} fillOpacity={0.25} />}
+              <circle cx={cx} cy={cy} r={r} fill={col} fillOpacity={0.9} />
+            </g>
+          );
+        })}
+        {!month && band.days.map((date, i) => (
+          (i === 0 || (band.n - 1 - i) % every === 0) ? (
+            <text key={date} x={band.cx(i)} y={T + ph + 21} textAnchor="middle" fontSize={FS} fill={theme.text.tertiary}>{axisLabel(date, i, rng, narrow)}</text>
+          ) : null
+        ))}
+      </svg>
+      {hv && (
+        <HoverTip
+          x={band.xTime(peakUtc(hv[5]))}
+          y={y(hv[1])}
+          boxW={w}
+          boxH={H}
+          lines={[
+            `${peakIso(hv[5]).slice(8, 10)} ${MN3[Number(peakIso(hv[5]).slice(5, 7)) - 1] ?? ""} · ${hv[2]} km`,
+            `${hv[3]} harsh · brake ${hv[1]} m/s²`,
+            `pedal ${hv[0]}% · peak ${hv[4]}%`,
+          ]}
+        />
+      )}
+    </>
+  );
+}
+function HarshPanel({ range }: { range: ChartRange }) {
+  const { rng, from, to, go, pageable, shift, cap } = range;
+  const { ref, w, h } = useWidth();
+  const slide = useChartSlide(pageable, go, shift < cap, shift > 0, ref);
+  const H = Math.max(1, h);
+  const older = shift < cap ? shiftDates(rng, shift + 1) : null;
+  const newer = shift > 0 ? shiftDates(rng, shift - 1) : null;
+  const n1h = STYLE_T.filter((t) => t[3] === 1 && peakIso(t[5]) >= from && peakIso(t[5]) <= to).length;
+  const n2h = STYLE_T.filter((t) => t[3] >= 2 && peakIso(t[5]) >= from && peakIso(t[5]) <= to).length;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0, height: "100%", minHeight: 0 }}>
+      <HeadRow title="Driving style">
+        <ChartLegend items={[{ kind: "dot", color: HARSH_COLORS[1] ?? "#F2994A", label: `1 harsh · ${n1h}` }, { kind: "dot", color: HARSH_COLORS[2] ?? "#E0453A", label: `2+ harsh · ${n2h}` }]} align="end" />
+      </HeadRow>
+      <div ref={ref} onPointerDown={slide.onPointerDown} onPointerMove={slide.onPointerMove} onPointerUp={slide.onPointerUp} onPointerCancel={slide.onPointerCancel} style={{ position: "relative", width: "100%", minWidth: 0, flex: 1, minHeight: 0, ...slide.boxStyle }}>
+        {w > 0 && h > 0 && (
+          <SlideTrack pageable={pageable} slide={slide} older={older} current={[from, to]} newer={newer}>
+            {(f, t) => <HarshPlot from={f} to={t} rng={rng} w={w} H={H} />}
+          </SlideTrack>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Screen1() {
+  const theme = useGrokTheme();
+  const range = useChartRange();
+  const { rng, setRng, shift, cap, go } = range;
+  const framed = { display: "flex", flexDirection: "column" as const, minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: "var(--rk-box, 14px) calc(var(--rk-box, 14px) + 4px)", boxSizing: "border-box" as const };
+  const gap = "var(--rk-gap, 16px)";
+  const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
+  return (
+    <DeskWin stamp extra={pills}>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", gap, alignItems: "stretch" }}>
+        <div style={{ flex: "65 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", gap }}>
+          <div style={{ ...framed, flex: 1 }}><ComboPanel range={range} stacked /></div>
+          <div style={{ ...framed, flex: 1 }}><SpendChart range={range} stacked /></div>
+          <div style={{ ...framed, flex: 1 }}><SocChart range={range} stacked /></div>
+          <div style={{ ...framed, flex: 1 }}><HarshPanel range={range} /></div>
+        </div>
+        <div style={{ flex: "35 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <Tiles rng={rng} stacked />
+        </div>
+      </div>
+    </DeskWin>
+  );
+}
+
 // ---- scope switch: Last week (default) / Overall; everything below follows it ----
-function DeskWin({ stamp, children }: { stamp?: boolean; children?: ReactNode }) {
+function DeskWin({ stamp, extra, children }: { stamp?: boolean; extra?: ReactNode; children?: ReactNode }) {
   const theme = useGrokTheme();
   return (
     <div className="rk-win">
       <div className="rk-stage">
-        <div className="rk-bar" style={{ color: theme.text.tertiary }}>{stamp ? `Updated as of ${UPDATED} · XPENG data to ${READINGS_TO}` : ""}</div>
+        <div className="rk-bar" style={{ color: theme.text.tertiary, gap: 12 }}>
+          <span>{stamp ? `Updated as of ${UPDATED} · XPENG data to ${READINGS_TO}` : ""}</span>
+          {extra && <div style={{ marginLeft: "auto" }}>{extra}</div>}
+        </div>
         <div className="rk-body">{children}</div>
       </div>
     </div>
@@ -2559,20 +2683,11 @@ export default function Dashboard() {
   const framed = { ...cell, border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: "var(--rk-box, 14px) calc(var(--rk-box, 14px) + 4px)", boxSizing: "border-box" as const };
   const fill = (heading: string, body: ReactNode) => <Section heading={heading} fill>{body}</Section>;
   const gap = "var(--rk-gap, 16px)";
-  const grid2 = { flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gridTemplateRows: "repeat(2, minmax(0, 1fr))", gap } as const;
   const cols = (c: string) => ({ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: c, gap }) as const;
   return (
     <Page title="Rocky · L03 Dashboard" width="full">
       <div className="rkd" style={{ width: "100%", minWidth: 0 }}>
-        <DeskWin stamp>
-          <Tiles />
-          <div style={{ ...grid2, marginTop: "var(--rk-mt, 12px)" }}>
-            <div style={framed}><Section fill><ComboPanel /></Section></div>
-            <div style={framed}><Section fill><SpendChart /></Section></div>
-            <div style={framed}><Section fill><SohPanel /></Section></div>
-            <div style={framed}><Section fill><SocChart /></Section></div>
-          </div>
-        </DeskWin>
+        <Screen1 />
         <DeskWin>
           {/* screen 2 = as live on main (3d449e4) */}
           <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(0, 3fr)", gap }}>
@@ -2587,7 +2702,7 @@ export default function Dashboard() {
           <div style={{ ...cols("minmax(0, 2fr) minmax(0, 3fr)"), gridTemplateRows: "minmax(0, 4fr) minmax(0, 3fr)", gridTemplateAreas: '"t c" "t s"' }}>
             <div style={{ ...framed, gridArea: "t" }}>{fill("Tyre pressure", <TyrePanel />)}</div>
             <div style={{ ...framed, gridArea: "c" }}>{fill("Charging sessions", <ChargeCards swipe wide />)}</div>
-            <div style={{ ...framed, gridArea: "s" }}><Section fill><StylePanel /></Section></div>
+            <div style={{ ...framed, gridArea: "s" }}><Section fill><SohPanel /></Section></div>
           </div>
         </DeskWin>
         <DeskWin>
