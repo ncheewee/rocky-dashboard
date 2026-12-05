@@ -342,6 +342,14 @@ function axisLabel(date: string, i: number, rng: Rng, narrow: boolean): string {
 }
 const DOW1 = ["S", "M", "T", "W", "T", "F", "S"];
 const MN3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function periodCaption(rng: Rng, from: string, to: string): string {
+  const a = new Date(utc(from)), b = new Date(utc(to));
+  if (rng === "month") return `${MN3[a.getUTCMonth()]} ${from.slice(0, 4)}`;
+  if (rng === "max") return `${a.getUTCDate()} ${MN3[a.getUTCMonth()]}–now`;
+  return a.getUTCMonth() === b.getUTCMonth()
+    ? `${a.getUTCDate()}–${b.getUTCDate()} ${MN3[b.getUTCMonth()]}`
+    : `${a.getUTCDate()} ${MN3[a.getUTCMonth()]} – ${b.getUTCDate()} ${MN3[b.getUTCMonth()]}`;
+}
 const MONTH_AXIS_B = 38;
 function dayBand(from: string, to: string, L: number, pw: number) {
   const days = eachDate(from, to);
@@ -792,8 +800,8 @@ function ChartLegend({ items, stack = false, cols, align = "start" }: { items: {
 function HeadRow({ title, children }: { title: string; children?: ReactNode }) {
   const theme = useGrokTheme();
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 12, flexWrap: "wrap", flex: "none", minWidth: 0 }}>
-      <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: "var(--rk-h, 24px)", lineHeight: "var(--rk-hlh, 30px)", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary }}>{title}</h2>
+    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", flex: "none", minWidth: 0 }}>
+      <h2 dir="auto" style={{ margin: 0, flex: "none", fontFamily: theme.font.family, fontSize: "var(--rk-h, 24px)", lineHeight: "var(--rk-hlh, 30px)", letterSpacing: "-0.25px", fontWeight: 600, color: theme.text.primary, whiteSpace: "nowrap" }}>{title}</h2>
       {children && <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0 }}>{children}</div>}
     </div>
   );
@@ -833,22 +841,23 @@ function HoverTip({ x, y, boxW, boxH, lines }: { x: number; y: number; boxW: num
   );
 }
 
-function Pills<T extends string>({ options, value, onChange, column = false, page }: {
+function Pills<T extends string>({ options, value, onChange, column = false, page, tight = false }: {
   options: { value: T; label: string }[];
   value: T;
   onChange: (v: T) => void;
   column?: boolean;
   page?: { canLeft: boolean; canRight: boolean; onShift: (dir: -1 | 1) => void };
+  tight?: boolean;
 }) {
   const theme = useGrokTheme();
   const onC = isDarkTheme(theme) ? "#5DD47A" : "#1E7E34";
   const offC = theme.text.tertiary;
   return (
-    <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column ? "nowrap" : "wrap", gap: 6, maxWidth: "100%", minWidth: 0 }}>
+    <div role="group" style={{ display: "flex", flexDirection: column ? "column" : "row", flexWrap: column || tight ? "nowrap" : "wrap", gap: tight ? 4 : 6, maxWidth: "100%", minWidth: 0 }}>
       {options.map((o) => {
         const on = o.value === value;
         const arrows = !!(on && page);
-        const shell = { fontSize: 14, fontWeight: 600, lineHeight: "18px", padding: arrows ? "5px 8px" : "7px 14px", borderRadius: 999, border: `1px solid ${theme.border.default}`, background: on ? theme.bg.base : "transparent", color: on ? theme.text.primary : theme.text.secondary, fontFamily: "inherit", display: "flex", alignItems: "center", gap: 2 } as const;
+        const shell = { fontSize: 14, fontWeight: 600, lineHeight: "18px", padding: arrows ? "5px 8px" : tight ? "5px 8px" : "7px 14px", borderRadius: 999, border: `1px solid ${theme.border.default}`, background: on ? theme.bg.base : "transparent", color: on ? theme.text.primary : theme.text.secondary, fontFamily: "inherit", display: "flex", alignItems: "center", gap: 2 } as const;
         if (arrows && page) {
           const arrow = (dir: -1 | 1) => {
             const ok = dir < 0 ? page.canLeft : page.canRight;
@@ -1492,7 +1501,7 @@ function kmStyle(v: number, dark = false): { bg: string; ink: string } {
   return dark ? { bg: b.bgD, ink: b.inkD } : { bg: b.bg, ink: b.ink };
 }
 
-function DriveHeatmap({ range }: { range?: ChartRange } = {}) {
+function DriveHeatmap({ range, mode: modeIn, onMode }: { range?: ChartRange; mode?: "eff" | "km" | "min"; onMode?: (m: "eff" | "km" | "min") => void } = {}) {
   const theme = useGrokTheme();
   const { ref, w, h: panelH } = useWidth();
   const gridBox = useWidth();
@@ -1510,7 +1519,9 @@ function DriveHeatmap({ range }: { range?: ChartRange } = {}) {
   const nWeeks = Math.max(1, WEEKS.length || Math.round((monday(all[all.length - 1] ?? START_DATE) - firstMon) / (7 * DAY)) + 1);
   const [dx, setDx] = useState(0);
   const [anim, setAnim] = useState(false);
-  const [mode, setMode] = useState<"eff" | "km" | "min">("eff");
+  const [ownMode, setOwnMode] = useState<"eff" | "km" | "min">("eff");
+  const mode = modeIn ?? ownMode;
+  const setMode = (m: "eff" | "km" | "min") => { if (onMode) onMode(m); else if (modeIn === undefined) setOwnMode(m); };
   // only the data cells slide: one pane = data column width + grid gap
   const slideW = Math.max(1, w - labelW - 3) + 3;
   const wi = Math.min(Math.max(0, nWeeks - 1 - shift), nWeeks - 1);
@@ -1630,7 +1641,7 @@ function DriveHeatmap({ range }: { range?: ChartRange } = {}) {
     return mode === "km" ? ds.reduce((a, r) => a + r[3], 0).toFixed(0) : `${ds.reduce((a, r) => a + r[4], 0)}`;
   };
   const sep = (x: number) => <div style={{ height: 2, borderRadius: 1, background: theme.bg.base, opacity: 0.7, margin: "3px 0", marginRight: x, flex: "none" }} />;
-  const heatPills = <Pills<"eff" | "km" | "min"> options={[{ value: "eff", label: "Efficiency" }, { value: "km", label: "Distance" }, { value: "min", label: "Duration" }]} value={mode} onChange={(m: "eff" | "km" | "min") => setMode(m)} />;
+  const heatPills = <Pills<"eff" | "km" | "min"> options={[{ value: "eff", label: "Efficiency" }, { value: "km", label: "Distance" }, { value: "min", label: "Duration" }]} value={mode} onChange={(m: "eff" | "km" | "min") => setMode(m)} tight={DESK} />;
   const rngPills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={rng === "week" ? go : rngSlide.commit} />;
   const periodLabel = rng === "week"
     ? weekLabel(shown)
@@ -1771,9 +1782,7 @@ function DriveHeatmap({ range }: { range?: ChartRange } = {}) {
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: DESK ? 8 : 12, minWidth: 0, maxWidth: DESK ? "none" : 760, height: DESK ? "100%" : undefined, minHeight: 0, overflow: DESK ? "hidden" : undefined, position: "relative" }}>
       {DESK ? (
-        shared ? (
-          <div style={{ flex: "none" }}>{heatPills}</div>
-        ) : (
+        shared ? <div style={{ flex: "none" }}>{heatPills}</div> : (
           <HeadRow title="Driving Heatmap">
             <div style={{ display: "flex", flexWrap: "wrap", gap: 10, justifyContent: "flex-end" }}>{heatPills}{rngPills}</div>
           </HeadRow>
@@ -1781,7 +1790,7 @@ function DriveHeatmap({ range }: { range?: ChartRange } = {}) {
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "none" }}>{heatPills}{rngPills}</div>
       )}
-      <div style={{ textAlign: "center", fontSize: DESK ? 15 : 16, fontWeight: 700, color: theme.text.primary, flex: "none" }}>{periodLabel}</div>
+      {!(DESK && shared) && <div style={{ textAlign: "center", fontSize: DESK ? 15 : 16, fontWeight: 700, color: theme.text.primary, flex: "none" }}>{periodLabel}</div>}
       {!DESK && (
       <div aria-live="polite" style={{ minHeight: 40, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px", fontSize: 14, color: theme.text.secondary, flex: "none" }}>
         {curR && <span style={{ width: 14, height: 14, borderRadius: 4, background: blockStyle(curR).bg, display: "inline-block", flexShrink: 0 }} />}
@@ -1881,13 +1890,7 @@ function SpeedBands({ range, compact = false }: { range?: ChartRange; compact?: 
   if (DESK) {
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, height: "100%", minHeight: 0, overflow: "hidden" }}>
-        {shared ? (
-          <HeadRow title="Efficiency by speed">
-            <span style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>kWh/100 km</span>
-          </HeadRow>
-        ) : (
-          <HeadRow title="Efficiency by speed">{pills}</HeadRow>
-        )}
+        {!shared && <HeadRow title="Efficiency by speed">{pills}</HeadRow>}
         {body}
       </div>
     );
@@ -2759,22 +2762,28 @@ function HarshPanel({ range }: { range: ChartRange }) {
 function Screen2() {
   const theme = useGrokTheme();
   const range = useChartRange();
-  const { rng, setRng, shift, cap, go } = range;
+  const { rng, setRng, shift, cap, go, from, to } = range;
+  const [mode, setMode] = useState<"eff" | "km" | "min">("eff");
   const framed = { display: "flex", flexDirection: "column" as const, minWidth: 0, minHeight: 0, height: "100%", overflow: "hidden", border: `1px solid ${theme.border.default}`, borderRadius: 14, padding: "var(--rk-box, 14px) calc(var(--rk-box, 14px) + 4px)", boxSizing: "border-box" as const };
   const gap = "var(--rk-gap, 16px)";
   const pills = <RangePills v={rng} set={setRng} shift={shift} cap={cap} onShift={go} />;
+  const unit = <span style={{ fontSize: 13, color: theme.text.tertiary, whiteSpace: "nowrap" }}>kWh/100 km</span>;
+  const padL = { minWidth: 0, minHeight: 0, paddingRight: 12 };
+  const padR = { minWidth: 0, minHeight: 0, paddingLeft: 12 };
   return (
     <DeskWin>
       <div style={{ flex: 1, minHeight: 0, display: "grid", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)", gap }}>
         <div style={{ ...framed, gap: 8 }}>
-          <HeadRow title="Driving Heatmap">{pills}</HeadRow>
-          <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "flex", gap, alignItems: "stretch" }}>
-            <div style={{ flex: "3 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-              <DriveHeatmap range={range} />
-            </div>
-            <div style={{ flex: "2 1 0", minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-              <SpeedBands range={range} compact />
-            </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "none", minWidth: 0, paddingBottom: 8, borderBottom: `1px solid ${theme.border.default}` }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: theme.text.primary, whiteSpace: "nowrap" }}>{periodCaption(rng, from, to)}</span>
+            <div style={{ marginLeft: "auto", display: "flex", minWidth: 0 }}>{pills}</div>
+          </div>
+          <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr) 1px minmax(0, 1fr)", gridTemplateRows: "auto minmax(0, 1fr)", columnGap: 0, rowGap: 8 }}>
+            <div style={{ ...padL, gridColumn: 1, gridRow: 1 }}><HeadRow title="Driving Heatmap" /></div>
+            <div aria-hidden style={{ gridColumn: 2, gridRow: "1 / -1", background: theme.border.default }} />
+            <div style={{ ...padR, gridColumn: 3, gridRow: 1 }}><HeadRow title="Efficiency by speed">{unit}</HeadRow></div>
+            <div style={{ ...padL, gridColumn: 1, gridRow: 2, display: "flex", flexDirection: "column" }}><DriveHeatmap range={range} mode={mode} onMode={setMode} /></div>
+            <div style={{ ...padR, gridColumn: 3, gridRow: 2, display: "flex", flexDirection: "column" }}><SpeedBands range={range} compact /></div>
           </div>
         </div>
         <div style={framed}><Section fill heading="Daily distance"><DistanceCalendar stack /></Section></div>
