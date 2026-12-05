@@ -3,6 +3,7 @@
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
 ## 2026-12-05
+- [grok] PWA: web manifest, 192/512 icons, and a service worker so Chrome on Pixel can install Rocky to the home screen.
 - [grok] Window 2: Efficiency / Distance / Duration spelled out on the heatmap title row (short labels below 1400 px). Heatmap Month/Max weekend purple is darker. Phone unchanged besides the same weekend colour.
 - [grok] Window 2: Efficiency / Distance / Duration chips sit on the heatmap title row, right, smaller. November lines up with Efficiency by speed. Phone unchanged.
 - [grok] Window 2: Efficiency / Distance / Duration chips sit under the heatmap title (not the shared strip). Daily distance title matches heatmap / efficiency size; November and December are the same size and colour; no rule on the calendar card; months split the card evenly. Phone unchanged besides the chips staying on the heatmap.

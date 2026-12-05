@@ -52,6 +52,7 @@ python3 scripts/build_ui_data.py --today 2026-11-29 --updated "30 Nov 2026"   # 
 | `.github/workflows/ci.yml` | typecheck + build + data check on PRs and pushes | shared |
 | `.github/workflows/pages.yml` | build + deploy to GitHub Pages on push to `main` | shared |
 | `vite.config.ts` | `base: "/rocky-dashboard/"` (Pages sub-path) — don't change without updating hosting | shared |
+| `public/` | PWA shell: `manifest.webmanifest`, `sw.js`, icons (192/512/maskable/apple-touch). Copied to Pages as-is. | shared, via PR |
 
 ## Ownership and collaboration (avoid conflicts)
 
