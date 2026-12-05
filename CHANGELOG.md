@@ -2,6 +2,9 @@
 
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
+## 2026-12-05
+- [grok] Month weekends: purple type on dark, no tiles. Charge & Discharge Week/Max axis matches Charging spend. Phone unchanged.
+
 ## 2026-12-04
 - [grok] Month weekends: light-grey tiles behind x-axis dates only (plot unshaded). Phone unchanged.
 - [grok] Month views: no day verticals; weekend columns invert light/dark (dark type on light tiles). Phone unchanged.
