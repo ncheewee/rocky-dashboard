@@ -2,6 +2,9 @@
 
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
+## 2026-12-07
+- [mechanic] data: refresh through 2026-12-06
+
 ## 2026-12-05
 - [grok] PWA: web manifest, 192/512 icons, and a service worker so Chrome on Pixel can install Rocky to the home screen.
 - [grok] Window 2: Efficiency / Distance / Duration spelled out on the heatmap title row (short labels below 1400 px). Heatmap Month/Max weekend purple is darker. Phone unchanged besides the same weekend colour.
