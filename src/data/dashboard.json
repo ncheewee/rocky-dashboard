@@ -1,8 +1,8 @@
 {
  "schemaVersion": 1,
- "UPDATED": "28 Dec 2026",
+ "UPDATED": "31 Dec 2026",
  "READINGS_TO": "27 Dec",
- "TODAY": "2026-12-27",
+ "TODAY": "2026-12-31",
  "START_DATE": "2026-11-11",
  "DELIVERY": "2026-11-10",
  "WARRANTY_Y8": "2034-11-10",
@@ -70,6 +70,15 @@
    "cost": 0.0,
    "costEst": 0.0,
    "pending": false
+  },
+  {
+   "label": "28 Dec–3 Jan",
+   "km": null,
+   "kwh": 53.66,
+   "kwhEst": 0.0,
+   "cost": 31.12,
+   "costEst": 0.0,
+   "pending": false
   }
  ],
  "MONTHLY": [
@@ -87,9 +96,9 @@
    "label": "Dec 2026",
    "short": "Dec",
    "km": 721.0,
-   "kwh": 119.99,
+   "kwh": 173.65,
    "kwhEst": 0.0,
-   "cost": 69.59,
+   "cost": 100.71,
    "costEst": 0.0,
    "pending": false
   }
@@ -705,6 +714,58 @@
    "costEst": 0.0,
    "pending": false,
    "kwhUsed": 0.0
+  },
+  {
+   "date": "2026-12-28",
+   "label": "Mon 28",
+   "short": "28",
+   "km": null,
+   "src": "unknown",
+   "kwh": 0.0,
+   "kwhEst": 0.0,
+   "cost": 0.0,
+   "costEst": 0.0,
+   "pending": false,
+   "kwhUsed": null
+  },
+  {
+   "date": "2026-12-29",
+   "label": "Tue 29",
+   "short": "29",
+   "km": null,
+   "src": "unknown",
+   "kwh": 0.0,
+   "kwhEst": 0.0,
+   "cost": 0.0,
+   "costEst": 0.0,
+   "pending": false,
+   "kwhUsed": null
+  },
+  {
+   "date": "2026-12-30",
+   "label": "Wed 30",
+   "short": "30",
+   "km": null,
+   "src": "unknown",
+   "kwh": 0.0,
+   "kwhEst": 0.0,
+   "cost": 0.0,
+   "costEst": 0.0,
+   "pending": false,
+   "kwhUsed": null
+  },
+  {
+   "date": "2026-12-31",
+   "label": "Thu 31",
+   "short": "31",
+   "km": null,
+   "src": "unknown",
+   "kwh": 53.66,
+   "kwhEst": 0.0,
+   "cost": 31.12,
+   "costEst": 0.0,
+   "pending": false,
+   "kwhUsed": null
   }
  ],
  "SOH_RATED_KWH": 71.2,
@@ -2394,9 +2455,9 @@
   {
    "icon": "plug",
    "color": "#EB5757",
-   "value": "S$188.18",
+   "value": "S$219.30",
    "label": "Spent charging",
-   "note": "324.44 kWh · 7 receipts"
+   "note": "378.10 kWh · 8 receipts"
   }
  ],
  "STATS": [
@@ -7729,6 +7790,68 @@
      "note": "no session this week"
     }
    ]
+  },
+  {
+   "start": "2026-12-28",
+   "end": "2027-01-03",
+   "from": "2026-12-28",
+   "to": "2026-12-31",
+   "label": "28–31 Dec",
+   "partial": true,
+   "days": 0,
+   "km": null,
+   "kmInt": 0,
+   "drives": 0,
+   "driveH": null,
+   "kwh100": null,
+   "kwh100All": null,
+   "sgd100": null,
+   "regenPct": null,
+   "regenKwh": null,
+   "harshAcc": 0,
+   "harshBrk": 0,
+   "harsh100": null,
+   "style": {
+    "heavyPct": null,
+    "pedalP95": null,
+    "latG": null,
+    "latGMax": null,
+    "brakePct": null,
+    "brakeP99": null
+   },
+   "topKmh": null,
+   "topAt": null,
+   "charges": 1,
+   "kwhBilled": 53.66,
+   "spend": 31.12,
+   "pending": false,
+   "sites": [
+    "Nuovo"
+   ],
+   "kwh": 53.66,
+   "kwhEst": 0.0,
+   "cost": 31.12,
+   "costEst": 0.0,
+   "soh": null,
+   "rangeKm": null,
+   "odo": null,
+   "tyre": null,
+   "speed": [],
+   "trips": [],
+   "rests": {
+    "rests": 0,
+    "hours": 0.0,
+    "kwh": 0,
+    "sgd": 0.0,
+    "avgKw": null
+   },
+   "notes": [
+    {
+     "label": "Charging",
+     "value": "1 session",
+     "note": "53.66 kWh · Nuovo"
+    }
+   ]
   }
  ],
  "TRENDS": [
@@ -7754,8 +7877,8 @@
   },
   {
    "label": "Charging habit",
-   "value": "every 5.6 days",
-   "note": "6 overnight charges · plug-in ~22:16 · Nuovo"
+   "value": "every 8.2 days",
+   "note": "7 overnight charges · plug-in ~22:14 · Nuovo"
   },
   {
    "label": "Tyre drift (cold)",

@@ -2,6 +2,9 @@
 
 Newest first. One line per change: `- [agent] what changed (PR #/commit)`. Agents: `mechanic`, `grok`, `human`.
 
+## 2026-12-31
+- [mechanic] data: add EV Charge By MNL receipt 2026-12-31
+
 ## 2026-12-28
 - [mechanic] data: refresh through 2026-12-27
 
